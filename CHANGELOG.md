@@ -213,6 +213,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   bar or Map Settings → Tile Scales, stored in the map document) snaps the map to the tile scales after
   zooming: zooming out goes to the next smaller tile scale, zooming in to the next larger one, beyond the
   outermost levels the map zooms freely.
+- Carto: Map → `Tile Scale Renderers` (only with Tile Scales) converts or syncs the feature and label
+  renderers of many layers at once. The dialog lists every layer with what would happen (`convert: 5
+  levels`, `sync: 2 new, 3 adjusted`, `up to date`, `not visible at any tile scale`); feature and label
+  renderers can be switched off, layers selected (All / None / With changes). Preselected are the layers
+  of the selected TOC group, the selected layer or all layers. A restore point is set before.
 - Carto/Explorer: the attribute table status line shows the total, e.g. `Loaded 100 of 12,345 items`.
   The count runs in the background when the table opens or its filter changes (layer filter and table
   filter), only for classes that can count in the database; otherwise the text stays `Loaded 100 items`.

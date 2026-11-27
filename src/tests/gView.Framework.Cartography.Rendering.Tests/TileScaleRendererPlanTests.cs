@@ -226,6 +226,66 @@ public class TileScaleRendererPlanTests
 
     #endregion
 
+    #region Layer plans (many layers at once)
+
+    [Fact]
+    public void LayerPlan_ConvertsFeatureAndLabelRenderer_RespectingLabelScales()
+    {
+        var layer = new gView.Framework.Data.FeatureLayer()
+        {
+            FeatureRenderer = NewSimpleRenderer(),
+            LabelRenderer = new SimpleLabelRenderer(),
+            MaximumLabelScale = 2500
+        };
+
+        var plan = TileScaleLayerPlan.Create(layer, [1000, 2500, 5000]);
+
+        Assert.Equal("convert: 3 levels", plan.FeaturePlan!.Summary);
+        Assert.Equal("convert: 2 levels", plan.LabelPlan!.Summary);
+        Assert.True(plan.HasChanges(features: false, labels: true));
+
+        Assert.True(plan.Apply(features: true, labels: false));
+        Assert.IsType<ScaleDependentRenderer>(layer.FeatureRenderer);
+        Assert.IsType<SimpleLabelRenderer>(layer.LabelRenderer);   // labels not selected
+
+        var again = TileScaleLayerPlan.Create(layer, [1000, 2500, 5000]);
+        Assert.Equal("up to date", again.FeaturePlan!.Summary);
+        Assert.False(again.HasChanges(features: true, labels: false));
+    }
+
+    [Fact]
+    public void LayerPlan_WithoutRenderers_HasNoPlans()
+    {
+        var plan = TileScaleLayerPlan.Create(new gView.Framework.Data.FeatureLayer(), [1000]);
+
+        Assert.Null(plan.FeaturePlan);
+        Assert.Null(plan.LabelPlan);
+        Assert.False(plan.Apply(true, true));
+    }
+
+    [Fact]
+    public void Summary_Sync_ListsCounts()
+    {
+        var group = new ScaleDependentRenderer();
+        AddItem(group, NewSimpleRenderer(), 0, 0, 1000);
+        AddItem(group, NewSimpleRenderer(), 0, 0);
+
+        var plan = TileScaleRendererPlan.Create(group, [1000, 2500]);
+
+        Assert.Equal("sync: 1 new, 1 adjusted, 1 unmatched", plan.Summary);
+    }
+
+    [Fact]
+    public void Summary_NotVisible()
+    {
+        var plan = TileScaleRendererPlan.Create(NewSimpleRenderer(), [1000, 2500], 10000, 0);
+
+        Assert.Equal("not visible at any tile scale", plan.Summary);
+        Assert.False(plan.HasChanges);
+    }
+
+    #endregion
+
     #region MapTileScales
 
     [Theory]

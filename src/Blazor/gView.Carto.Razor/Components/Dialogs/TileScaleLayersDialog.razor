@@ -1,0 +1,71 @@
+@using gView.Framework.Cartography.Rendering.TileScales
+@inherits ModalDialogFormBase<TileScaleLayersDialogModel>
+
+<ModalDialogFormBase T="TileScaleLayersDialogModel"
+                     OnDialogClose="base.OnDialogClose"
+                     Model="base.Model">
+    <DialogBody>
+        @GvUtilities.InfoText("Converts the renderers of the selected layers into scale dependent renderers with one copy per tile scale the layer is visible at, or syncs existing scale dependent renderers with the tile scales of the map (adjust ranges, copy the nearest level to missing levels). Use the layer settings to see the details of one layer. Undo: Restore Point.")
+
+        <div style="display:flex;gap:24px;align-items:center;flex-wrap:wrap">
+            <MudCheckBox T="bool" Label="Feature Renderers" @bind-Value="Model.Features" />
+            <MudCheckBox T="bool" Label="Label Renderers" @bind-Value="Model.Labels" />
+            <MudButtonGroup Variant="Variant.Outlined" Color="Color.Primary" Size="MudBlazor.Size.Small">
+                <MudButton OnClick="() => SelectRows(r => true)">All</MudButton>
+                <MudButton OnClick="() => SelectRows(r => false)">None</MudButton>
+                <MudButton OnClick="() => SelectRows(r => r.Plan.HasChanges(Model.Features, Model.Labels))">With changes</MudButton>
+            </MudButtonGroup>
+        </div>
+
+        <GvScrollable>
+            <table style="width:100%;text-align:left">
+                <tr>
+                    <th></th>
+                    <th>Layer</th>
+                    <th>Feature Renderer</th>
+                    <th>Label Renderer</th>
+                </tr>
+                @foreach (var row in Model.Rows)
+                {
+                    <tr style="@(row.Plan.HasChanges(Model.Features, Model.Labels) ? "" : "opacity:.55")">
+                        <td>
+                            <MudCheckBox T="bool" Dense="true" Size="MudBlazor.Size.Small" @bind-Value="row.Selected" />
+                        </td>
+                        <td>@row.Name</td>
+                        <td>@PlanText(row.Plan.FeaturePlan, row.Plan.Layer.FeatureRenderer, Model.Features)</td>
+                        <td>@PlanText(row.Plan.LabelPlan, row.Plan.Layer.LabelRenderer, Model.Labels)</td>
+                    </tr>
+                }
+            </table>
+        </GvScrollable>
+    </DialogBody>
+    <DialogButtons>
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Default"
+                   OnClick="() => base.Close()">Cancel</MudButton>
+        @{
+            var count = Model.Rows.Count(r => r.Selected && r.Plan.HasChanges(Model.Features, Model.Labels));
+        }
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   Disabled="count == 0"
+                   OnClick="() => base.Submit()">Apply to @count layer@(count == 1 ? "" : "s")</MudButton>
+    </DialogButtons>
+</ModalDialogFormBase>
+
+@code {
+    private static string PlanText(TileScaleRendererPlan? plan, IRenderer? renderer, bool enabled)
+        => !enabled
+            ? "–"
+            : plan is null
+                ? "no renderer"
+                : $"{renderer?.Name}: {plan.Summary}";
+
+    private void SelectRows(Func<TileScaleLayersDialogModel.TileScaleLayerRow, bool> select)
+    {
+        foreach (var row in Model.Rows)
+        {
+            row.Selected = select(row);
+        }
+    }
+}

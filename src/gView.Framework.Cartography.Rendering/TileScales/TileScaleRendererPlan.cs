@@ -91,6 +91,35 @@ namespace gView.Framework.Cartography.Rendering.TileScales
 
         public bool HasChanges => Entries.Any(e => e.Status is TileScalePlanStatus.New or TileScalePlanStatus.Adjusted);
 
+        public int Count(TileScalePlanStatus status) => Entries.Count(e => e.Status == status);
+
+        /// <summary>
+        /// One line, eg. "convert: 5 levels" or "sync: 2 new, 3 adjusted, 1 unmatched"
+        /// </summary>
+        public string Summary
+        {
+            get
+            {
+                if (IsConversion)
+                {
+                    int levels = Count(TileScalePlanStatus.New);
+                    return levels > 0
+                        ? $"convert: {levels} level{(levels == 1 ? "" : "s")}"
+                        : "not visible at any tile scale";
+                }
+
+                var parts = new List<string>();
+                if (Count(TileScalePlanStatus.New) is int created and > 0) parts.Add($"{created} new");
+                if (Count(TileScalePlanStatus.Adjusted) is int adjusted and > 0) parts.Add($"{adjusted} adjusted");
+                if (Count(TileScalePlanStatus.Unmatched) is int unmatched and > 0) parts.Add($"{unmatched} unmatched");
+                if (Count(TileScalePlanStatus.NoSource) is int noSource and > 0) parts.Add($"{noSource} without source");
+
+                return HasChanges
+                    ? $"sync: {String.Join(", ", parts)}"
+                    : parts.Count > 0 ? $"up to date ({String.Join(", ", parts)})" : "up to date";
+            }
+        }
+
         public static bool IsScaleDependentRenderer(IRenderer? renderer)
             => renderer is ScaleDependentRenderer or ScaleDependentLabelRenderer;
 
