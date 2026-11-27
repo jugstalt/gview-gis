@@ -1,4 +1,5 @@
-@using gView.Framework.Core.UI
+﻿@using gView.Framework.Core.UI
+@using gView.Framework.Cartography.Rendering.TileScales
 
 @inject CartoEventBusService EventBus
 @inject ICartoDocumentService CartoDocument
@@ -17,8 +18,20 @@
                 </td>
             </tr>
         }
+        @{ double? previousLevel = null; }
         @foreach(var item in _legendItems.Take(ShowMaxItems))
         {
+            @if (_tileScaleLevels.TryGetValue(item, out var tileScale) && tileScale != previousLevel)
+            {
+                previousLevel = tileScale;
+                <tr>
+                    <td colspan="2" style="padding-top:4px">
+                        <span style="@(tileScale == _activeTileScale ? "font-weight:600;color:var(--gv-accent)" : "opacity:.7")">
+                            @TileScaleLevel.FormatScale(tileScale)
+                        </span>
+                    </td>
+                </tr>
+            }
             <tr> 
                 @if (_inlineEditorSymbol is not null && _inlineEditorSymbol == item)
                 {
@@ -69,13 +82,75 @@
     private ISymbol? _inlineEditorSymbol = null;
     private ILegendItem? _inlineEditorLegendLabel = null;
 
+    // legend symbol -> tile scale of the scale dependent renderer item it belongs to
+    private Dictionary<ISymbol, double> _tileScaleLevels = new(ReferenceEqualityComparer.Instance);
+    private double? _activeTileScale;
+
     protected override void OnInitialized()
     {
         base.OnInitialized();
 
         _legendItems = ParentElement?.GetLegendItems();
+        CollectTileScaleLevels();
+        _activeTileScale = ActiveTileScale(CartoDocument.CurrentMap?.Display?.MapScale ?? 0);
 
         EventBus.OnCloseTocInlineEditorsAsync += OnCloseTocInlineEditors;
+        EventBus.OnStartRenderMapAsync += OnStartRenderMap;
+    }
+
+    private void CollectTileScaleLevels()
+    {
+        _tileScaleLevels.Clear();
+
+        foreach (var layer in ParentElement?.Layers?.OfType<IFeatureLayer>() ?? [])
+        {
+            foreach (var renderer in new IRenderer?[] { layer.LabelRenderer, layer.FeatureRenderer })
+            {
+                if (renderer is not gView.Framework.Cartography.Rendering.Abstractions.IGroupRenderer groupRenderer)
+                {
+                    continue;
+                }
+
+                foreach (var rendererItem in groupRenderer.RendererItems)
+                {
+                    if (rendererItem is not gView.Framework.Cartography.Rendering.Abstractions.ITileScaleItem { TileScale: > 0 } tileScaleItem
+                        || rendererItem is not ILegendGroup legendGroup)
+                    {
+                        continue;
+                    }
+
+                    for (int i = 0; i < legendGroup.LegendItemCount; i++)
+                    {
+                        if (legendGroup.LegendItem(i) is ISymbol symbol)
+                        {
+                            _tileScaleLevels.TryAdd(symbol, tileScaleItem.TileScale);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private double? ActiveTileScale(double mapScale)
+        => _tileScaleLevels.Count > 0 && CartoDocument.CurrentMap is Map map
+            ? MapTileScales.CurrentLevel(map.TileScales, mapScale)
+            : null;
+
+    private Task OnStartRenderMap(IMapRenderer mapRenderer)
+    {
+        if (mapRenderer.DrawPhase != DrawPhase.Geography || mapRenderer is not IDisplay display)
+        {
+            return Task.CompletedTask;
+        }
+
+        var active = ActiveTileScale(display.MapScale);
+        if (active == _activeTileScale)
+        {
+            return Task.CompletedTask;
+        }
+
+        _activeTileScale = active;
+        return InvokeAsync(StateHasChanged);
     }
 
     private Task OnCloseTocInlineEditors() => HandleAsync(() =>
@@ -104,6 +179,7 @@
         if (ParentElement?.SetLegendItemSymbol(symbol, newSymbol) == true)
         {
             _legendItems = ParentElement?.GetLegendItems();  // recollect items
+            CollectTileScaleLevels();
             _inlineEditorSymbol = newSymbol;
         }
     });
@@ -117,5 +193,6 @@
     public void Dispose()
     {
         EventBus.OnCloseTocInlineEditorsAsync -= OnCloseTocInlineEditors;
+        EventBus.OnStartRenderMapAsync -= OnStartRenderMap;
     }
 }

@@ -1,5 +1,6 @@
 @using System.ComponentModel
 @using gView.Framework.Cartography.Rendering.Abstractions
+@using gView.Framework.Cartography.Extensions
 
 @inject PluginManagerService PluginManager
 @inject ICartoDocumentService CartoDocument
@@ -85,35 +86,68 @@ else
             </div>
         </ChildContent>
         <ItemRenderer>
-            <GvGrid ColumnCount="12">
-                <GvGridItem Span="1">
-                    <MudIconButton Icon="@Icons.Material.Filled.Edit"
-                                   OnClick="() => EditRenderer(context)"
-                                   Size="MudBlazor.Size.Small"
-                                   Color="Color.Primary"
-                                   aria-label="edit"></MudIconButton>
-                </GvGridItem>
+            @{
+                var legendGroup = context.Renderer as ILegendGroup;
+                var legendCount = legendGroup?.LegendItemCount ?? 0;
+                var symbols = Enumerable.Range(0, Math.Min(legendCount, 3))
+                                        .Select(i => legendGroup!.LegendItem(i) as ISymbol)
+                                        .Where(s => s is not null)
+                                        .ToArray();
+            }
+            <div style="display:flex;align-items:center;gap:6px;white-space:nowrap">
+                <MudIconButton Icon="@Icons.Material.Filled.Edit"
+                               OnClick="() => EditRenderer(context)"
+                               Size="MudBlazor.Size.Small"
+                               Color="Color.Primary"
+                               aria-label="edit"></MudIconButton>
                 @if (_hasItemProperties)
                 {
-                    <GvGridItem Span="1">
-                        <MudIconButton Icon="@Icons.Material.Filled.Settings"
+                    <MudIconButton Icon="@Icons.Material.Filled.Settings"
                                    OnClick="() => EditRendererItem(context)"
                                    Size="MudBlazor.Size.Small"
                                    Color="Color.Primary"
                                    aria-label="settings"></MudIconButton>
-                    </GvGridItem>
                 }
-                <GvGridItem Span="1">
-                    <MudIconButton Icon="@Icons.Material.Filled.Delete"
-                                    OnClick="() => DeleteRendererItem(context)"
-                                    Size="MudBlazor.Size.Small"
-                                    Color="Color.Secondary"
-                                    aria-label="delete"></MudIconButton>
-                </GvGridItem>
-                <GvGridItem Span="(_hasItemProperties ? 9 : 10)">
-                    @(context.ToString())
-                </GvGridItem>
-            </GvGrid>
+                <MudIconButton Icon="@Icons.Material.Filled.Delete"
+                               OnClick="() => DeleteRendererItem(context)"
+                               Size="MudBlazor.Size.Small"
+                               Color="Color.Secondary"
+                               aria-label="delete"></MudIconButton>
+                @if (legendCount > 0)
+                {
+                    <span style="cursor:pointer;display:inline-flex;align-items:center;gap:2px;min-width:96px"
+                          title="@(legendCount == 1 ? "Edit symbol" : "Edit renderer")"
+                          @onclick="() => OnSymbolsClick(context, legendCount)">
+                        @foreach (var symbol in symbols)
+                        {
+                            <img src="@symbol!.ToBase64ImageSource(CartoDocument.CurrentMap)" />
+                        }
+                        @if (legendCount > 3)
+                        {
+                            <MudText Typo="Typo.caption">+@(legendCount - 3)</MudText>
+                        }
+                    </span>
+                }
+                <span style="flex:1 1 auto;overflow:hidden;text-overflow:ellipsis">@(context.ToString())</span>
+                @if (legendCount > 0)
+                {
+                    <SymbolScaleControl ButtonSize="MudBlazor.Size.Small"
+                                        Title="@(legendCount == 1 ? "Scale symbol" : $"Scale all {legendCount} symbols of this item")"
+                                        Scale="(factor) => ScaleItemSymbolsAsync(context, factor)" />
+                }
+            </div>
+            @if (_inlineSymbolItem is not null && _inlineSymbolItem.Equals(context) && legendCount == 1
+                 && legendGroup!.LegendItem(0) is ISymbol inlineSymbol)
+            {
+                <MudPaper Elevation="5" Style="padding:5px;margin:0 0 6px 40px">
+                    <QuickSymbolPropertiesControl Symbol="inlineSymbol"
+                                                  Dense="true"
+                                                  SymbolChanged="(newSymbol) => OnInlineSymbolChanged(context, newSymbol)" />
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Primary"
+                               OnClick="() => _inlineSymbolItem = default(TItem)">Done</MudButton>
+                </MudPaper>
+            }
         </ItemRenderer>
     </MudDropContainer>
 }
@@ -135,6 +169,7 @@ else
     private TItem? _editRendererItem = default(TItem);
     private TItem? _editItem = default(TItem);
     private TItem? _deleteItem = default(TItem);
+    private TItem? _inlineSymbolItem = default(TItem);
 
     async protected override Task OnParametersSetAsync()
     {
@@ -221,6 +256,60 @@ else
 
         _editRendererItem = default(TItem);
     });
+
+    private void OnSymbolsClick(TItem rendererItem, int legendCount) => Handle(() =>
+    {
+        if (legendCount == 1)
+        {
+            _inlineSymbolItem = rendererItem.Equals(_inlineSymbolItem) ? default(TItem) : rendererItem;
+        }
+        else
+        {
+            EditRenderer(rendererItem);
+        }
+    });
+
+    private Task OnInlineSymbolChanged(TItem rendererItem, ISymbol? newSymbol) => HandleAsync(async () =>
+    {
+        if (newSymbol is null
+            || rendererItem.Renderer is not ILegendGroup legendGroup
+            || legendGroup.LegendItemCount != 1)
+        {
+            return;
+        }
+
+        legendGroup.SetSymbol(legendGroup.LegendItem(0), newSymbol);
+
+        await OnRendererChanged.InvokeAsync(rendererItem);
+    });
+
+    private async Task<int> ScaleItemSymbolsAsync(TItem rendererItem, float factor)
+    {
+        if (rendererItem.Renderer is not ILegendGroup legendGroup)
+        {
+            return 0;
+        }
+
+        int limited = 0;
+        var legendItems = Enumerable.Range(0, legendGroup.LegendItemCount)
+                                    .Select(i => legendGroup.LegendItem(i))
+                                    .ToArray();
+
+        foreach (var legendItem in legendItems)
+        {
+            if (legendItem is ISymbol symbol)
+            {
+                var result = symbol.ScaleSymbol(factor);
+                legendGroup.SetSymbol(legendItem, result.Symbol);
+                limited += result.Limited;
+            }
+        }
+
+        await OnRendererChanged.InvokeAsync(rendererItem);
+        StateHasChanged();
+
+        return limited;
+    }
 
     private void EditRendererItem(TItem rendererItem)
     {

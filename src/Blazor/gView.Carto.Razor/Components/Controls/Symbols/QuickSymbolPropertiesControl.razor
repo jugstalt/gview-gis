@@ -1,5 +1,6 @@
-@using gView.Framework.Cartography.Rendering
+﻿@using gView.Framework.Cartography.Rendering
 @using gView.Framework.Symbology.Extensions
+@using gView.Framework.Cartography.Extensions
 @using Microsoft.Extensions.DependencyInjection
 
 @inherits BaseHandler
@@ -19,7 +20,7 @@
                      @onclick="OpenSymbolComposer"
                      src="@Symbol.ToBase64ImageSource(CartoDocument.CurrentMap, 150, 50)" />
             }
-            <MudToolBar Dense="Dense" Style="padding:0px">
+            <MudToolBar Dense="Dense" Style="padding:0px;flex-wrap:wrap;height:auto">
                 @if(Dense == true)
                 {
                     <img class="carto-symbol-composer-button" style="margin:5px"
@@ -47,6 +48,7 @@
                                    title="Paste symbol"
                                    OnClick="PasteSymbol" />
                 }
+                <SymbolScaleControl Scale="ScaleSymbolAsync" />
                 <MudIconButton Size="MudBlazor.Size.Medium" 
                                Color="Color.Primary"
                                Icon="@Icons.Material.Outlined.Settings"
@@ -179,6 +181,24 @@ else if(SymbolDefaultGeometry != GeometryType.Unknown)
             await SymbolChanged.InvokeAsync(Symbol);
         }
     });
+
+    private async Task<int> ScaleSymbolAsync(float factor)
+    {
+        if (Symbol is null)
+        {
+            return 0;
+        }
+
+        var result = Symbol.ScaleSymbol(factor);
+
+        _undoSymbol = Symbol.Clone() as ISymbol;
+        Symbol = result.Symbol;
+
+        SetQuickSymbolProperties();
+        await SymbolChanged.InvokeAsync(Symbol);
+
+        return result.Limited;
+    }
 
     private Task UndoSymbol() => HandleAsync(async () =>
     {

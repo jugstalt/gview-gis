@@ -1,0 +1,69 @@
+@using gView.Framework.Cartography.Extensions
+@inherits BaseHandler
+
+@*
+    Scale a symbol (or all symbols of a renderer) by a factor:
+    a button that opens an inline bar with presets and a free factor.
+    Scale returns the number of values that hit a limit (min/max of the symbol, 1 px).
+*@
+
+@if (!_open)
+{
+    <MudIconButton Size="@ButtonSize"
+                   Icon="@Icons.Material.Outlined.PhotoSizeSelectSmall"
+                   title="@Title"
+                   OnClick="() => _open = true" />
+}
+else
+{
+    <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding:2px 0">
+        <MudText Typo="Typo.body2">Scale</MudText>
+        @foreach (var preset in SymbolScaleExtensions.Presets)
+        {
+            <MudButton Size="MudBlazor.Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
+                       Style="min-width:0;padding:0 6px"
+                       OnClick="() => ApplyAsync(preset)">×@preset.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)</MudButton>
+        }
+        <MudNumericField T="float" @bind-Value="_factor" Min="0.05f" Max="20f" Step="0.05f"
+                         Variant="Variant.Text" Margin="Margin.Dense" Style="width:80px" />
+        <MudButton Size="MudBlazor.Size.Small" Variant="Variant.Filled" Color="Color.Primary"
+                   Disabled="_factor <= 0"
+                   OnClick="() => ApplyAsync(_factor)">Apply</MudButton>
+        <MudIconButton Size="MudBlazor.Size.Small" Icon="@Icons.Material.Filled.Close"
+                       title="Close" OnClick="Close" />
+        @if (!string.IsNullOrEmpty(_message))
+        {
+            <MudText Typo="Typo.caption" Color="Color.Warning">@_message</MudText>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public Func<float, Task<int>>? Scale { get; set; }
+    [Parameter] public string Title { get; set; } = "Scale symbol (line widths, sizes, offsets, font size)";
+    [Parameter] public MudBlazor.Size ButtonSize { get; set; } = MudBlazor.Size.Medium;
+
+    private bool _open;
+    private float _factor = 0.8f;
+    private string _message = "";
+
+    private Task ApplyAsync(float factor) => HandleAsync(async () =>
+    {
+        if (Scale is null || factor <= 0)
+        {
+            return;
+        }
+
+        int limited = await Scale(factor);
+
+        _message = limited > 0
+            ? $"×{factor.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)}: {limited} value{(limited == 1 ? "" : "s")} hit a limit (min/max of the symbol or 1 px)"
+            : "";
+    });
+
+    private void Close()
+    {
+        _open = false;
+        _message = "";
+    }
+}

@@ -218,6 +218,16 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   levels`, `sync: 2 new, 3 adjusted`, `up to date`, `not visible at any tile scale`); feature and label
   renderers can be switched off, layers selected (All / None / With changes). Preselected are the layers
   of the selected TOC group, the selected layer or all layers. A restore point is set before.
+- Carto: scale a symbol by a factor (×0.5, ×0.75, ×1.25, ×1.5, ×2 or any factor): line widths, point
+  sizes, offsets and font sizes, also all parts of symbol collections. It works like drawing at a
+  reference scale (same min/max limits and the 1 px minimum, a hint shows how many values hit a limit);
+  widths in map units are multiplied directly; values are rounded to 0.1. Available everywhere symbols
+  are edited quickly (legend in the TOC, renderer pages, class lists) and with Undo.
+- Carto: the item list of the Scale Dependent / Group renderers shows the symbols of each item. A click on
+  a single symbol opens the symbol editor below the item, items with more symbols (eg. Value Map) show the
+  first three and `+n` and open the renderer. Each item can scale all its symbols at once.
+- Carto: in the TOC the legend of a layer with tile scale items is grouped by tile scale (`1:1.000`, …), the
+  level of the current map scale is highlighted. Only the Carto TOC, published legends are unchanged.
 - Carto/Explorer: the attribute table status line shows the total, e.g. `Loaded 100 of 12,345 items`.
   The count runs in the background when the table opens or its filter changes (layer filter and table
   filter), only for classes that can count in the database; otherwise the text stays `Loaded 100 items`.
