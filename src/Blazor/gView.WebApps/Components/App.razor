@@ -7,21 +7,21 @@
 
     <title>@($"{Path.ToAppTitle()}")</title>
     <base href="@BaseUrl" />
-    <link rel="stylesheet" href="app.css" />
-    <link rel="stylesheet" href="gView.Web.styles.css" />
+    <link rel="stylesheet" href="app.css?v=@V" />
+    <link rel="stylesheet" href="gView.Web.styles.css?v=@V" />
 
-    <link href="_content/MudBlazor/MudBlazor.min.css" rel="stylesheet" />
+    <link href="_content/MudBlazor/MudBlazor.min.css?v=@V" rel="stylesheet" />
 
-    <link href="_content/gView.Carto.Razor/css/carto.css" rel="stylesheet" />
-    <link href="_content/gView.DataExplorer.Razor/css/dataexplorer.css" rel="stylesheet" />
+    <link href="_content/gView.Carto.Razor/css/carto.css?v=@V" rel="stylesheet" />
+    <link href="_content/gView.DataExplorer.Razor/css/dataexplorer.css?v=@V" rel="stylesheet" />
 
-    <link href="sketchpen/basic/content/css/sketchpen-basic-bg-light.css" rel="stylesheet" />
-    <link href="sketchpen/webgis/content/css/sketchpen-webgis-bg-light.css" rel="stylesheet" />
-    <link href="sketchpen/basic/content/css/sketchpen-basic-bg-dark.css" rel="stylesheet" />
-    <link href="sketchpen/webgis/content/css/sketchpen-webgis-bg-dark.css" rel="stylesheet" />
-    <link href="_content/gView.Razor.Leaflet/lib/leaflet/leaflet.min.css" rel="stylesheet" />
-    <link href="_content/gView.Razor/gview-razor-base.css" rel="stylesheet" />
-    <link href="_content/gView.Razor/gview-theme.css" rel="stylesheet" />
+    <link href="sketchpen/basic/content/css/sketchpen-basic-bg-light.css?v=@V" rel="stylesheet" />
+    <link href="sketchpen/webgis/content/css/sketchpen-webgis-bg-light.css?v=@V" rel="stylesheet" />
+    <link href="sketchpen/basic/content/css/sketchpen-basic-bg-dark.css?v=@V" rel="stylesheet" />
+    <link href="sketchpen/webgis/content/css/sketchpen-webgis-bg-dark.css?v=@V" rel="stylesheet" />
+    <link href="_content/gView.Razor.Leaflet/lib/leaflet/leaflet.min.css?v=@V" rel="stylesheet" />
+    <link href="_content/gView.Razor/gview-razor-base.css?v=@V" rel="stylesheet" />
+    <link href="_content/gView.Razor/gview-theme.css?v=@V" rel="stylesheet" />
 
     <script>
         // set the colour scheme before the first paint (GvThemeProvider takes over when interactive)
@@ -42,16 +42,16 @@
 
 <body>
     <Routes />
-    <script src="_framework/blazor.web.js"></script>
+    <script src="_framework/blazor.web.js?v=@V"></script>
 
-    <script src="_content/MudBlazor/MudBlazor.min.js"></script>
+    <script src="_content/MudBlazor/MudBlazor.min.js?v=@V"></script>
 
-    <script src="_content/gView.Razor.Leaflet/lib/leaflet/leaflet.min.js"></script>
-    <script src="_content/gView.Razor.Leaflet/lib/proj4js/proj4.min.js"></script>
-    <script src="_content/gView.Razor.Leaflet/lib/proj4leaflet/proj4leaflet.min.js"></script>
-    <script src="_content/gView.Razor.Leaflet/gViewLeafletInterops.js"></script>
+    <script src="_content/gView.Razor.Leaflet/lib/leaflet/leaflet.min.js?v=@V"></script>
+    <script src="_content/gView.Razor.Leaflet/lib/proj4js/proj4.min.js?v=@V"></script>
+    <script src="_content/gView.Razor.Leaflet/lib/proj4leaflet/proj4leaflet.min.js?v=@V"></script>
+    <script src="_content/gView.Razor.Leaflet/gViewLeafletInterops.js?v=@V"></script>
 
-    <script src="_content/gView.Razor/gview-razor-base.js"></script>
+    <script src="_content/gView.Razor/gview-razor-base.js?v=@V"></script>
 </body>
 
 </html>
@@ -61,4 +61,6 @@
     [CascadingParameter] private HttpContext? HttpContext { get; set; }
     private string BaseUrl => $"{HttpContext!.Request.PathBase}/";
     private string Path => $"{HttpContext!.Request.Path}";
+    // cache busting: changes with every release, so browsers fetch the new scripts/styles
+    private static readonly string V = gView.Framework.Common.SystemInfo.Version.ToString();
 }
