@@ -1,0 +1,76 @@
+@using gView.Framework.Cartography.Rendering.TileScales
+@inherits ModalDialogFormBase<TileScaleRendererDialogModel>
+
+<ModalDialogFormBase T="TileScaleRendererDialogModel"
+                     OnDialogClose="base.OnDialogClose"
+                     Model="base.Model">
+    <DialogBody>
+        @if (Model.Plan is not null)
+        {
+            @GvUtilities.InfoText(Model.Plan.IsConversion
+                ? $"The current {(Model.Labels ? "label renderer" : "renderer")} is copied into a scale dependent renderer, one copy for each tile scale the layer is visible at. Afterwards each copy can be edited for its scale."
+                : "The scale dependent renderer is synchronized with the tile scales of the map: items keep their renderer and get the scale range of their level, missing levels get a copy of the nearest level. Items that can't be assigned to a tile scale are kept unchanged.")
+
+            <GvScrollable>
+                <table style="width:100%;text-align:left">
+                    <tr>
+                        <th>Tile Scale</th>
+                        <th>Drawn from … to</th>
+                        <th>Renderer</th>
+                        <th>Status</th>
+                    </tr>
+                    @foreach (var entry in Model.Plan.Entries)
+                    {
+                        <tr style="@(entry.Status is TileScalePlanStatus.OutsideVisibility or TileScalePlanStatus.Unchanged ? "opacity:.55" : "")">
+                            <td>@(entry.Level is not null ? TileScaleLevel.FormatScale(entry.Level.Scale) : "–")</td>
+                            <td>@entry.RangeText</td>
+                            <td>@entry.RendererName</td>
+                            <td>
+                                <MudText Typo="Typo.body2" Color="StatusColor(entry.Status)">@StatusText(entry)</MudText>
+                            </td>
+                        </tr>
+                    }
+                </table>
+            </GvScrollable>
+
+            @if (!Model.Plan.HasChanges)
+            {
+                <MudAlert Severity="Severity.Info" Dense>Nothing to do: the renderer already fits the tile scales.</MudAlert>
+            }
+        }
+    </DialogBody>
+    <DialogButtons>
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Default"
+                   OnClick="() => base.Close()">Cancel</MudButton>
+        @if (Model.Plan?.HasChanges == true)
+        {
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       OnClick="() => base.Submit()">@(Model.Plan.IsConversion ? "Convert" : "Apply")</MudButton>
+        }
+    </DialogButtons>
+</ModalDialogFormBase>
+
+@code {
+    private static string StatusText(TileScalePlanEntry entry) => entry.Status switch
+    {
+        TileScalePlanStatus.New => entry.SourceLevel is not null
+                                        ? $"new (copy of {TileScaleLevel.FormatScale(entry.SourceLevel.Scale)})"
+                                        : "new",
+        TileScalePlanStatus.Adjusted => "range adjusted",
+        TileScalePlanStatus.Unchanged => "unchanged",
+        TileScalePlanStatus.Unmatched => "fits no tile scale, kept unchanged",
+        TileScalePlanStatus.OutsideVisibility => "layer not visible at this scale",
+        TileScalePlanStatus.NoSource => "no renderer to copy from",
+        _ => entry.Status.ToString()
+    };
+
+    private static Color StatusColor(TileScalePlanStatus status) => status switch
+    {
+        TileScalePlanStatus.New => Color.Success,
+        TileScalePlanStatus.Adjusted => Color.Info,
+        TileScalePlanStatus.Unmatched or TileScalePlanStatus.NoSource => Color.Warning,
+        _ => Color.Default
+    };
+}

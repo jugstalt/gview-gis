@@ -197,6 +197,17 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   `COUNT` where supported, otherwise all features are read, e.g. WFS or GeoServices). Errors are shown
   as a short message; if only the layer filter is broken, the class count stays visible
   (`5 in class, layer filter failed: ...`).
+- Carto: maps for tile caches with fixed scales. Map Settings → Tile Scales holds the scales the map
+  is designed for (presets 1:1.000.000 … 1:1.000 and Web Mercator zoom 0–21, stored in the map
+  document, independent of the tile cache metadata of a published service). In the layer settings
+  (Feature and Label Renderer) a card Tile Scales converts the current renderer of any type into a
+  Scale Dependent (Label) Renderer with one copy per tile scale the layer is visible at, instead of
+  starting over with an empty one. Each level is drawn up to the geometric mean of its neighbour
+  levels (1:1.000 / 1:2.500 → 1:1.581), so there are no gaps, overlaps or rounding issues at the tile
+  scale. On a scale dependent renderer the card syncs it with changed tile scales: items keep their
+  renderer and get the new range, missing levels get a copy of the nearest level, items that fit no
+  tile scale stay unchanged. A preview shows every change before it is applied. Items remember their
+  tile scale (`TileScale`, optional in the map document) and are listed as `1:1.000 (… – 1:1.581)`.
 - Carto/Explorer: the attribute table status line shows the total, e.g. `Loaded 100 of 12,345 items`.
   The count runs in the background when the table opens or its filter changes (layer filter and table
   filter), only for classes that can count in the database; otherwise the text stays `Loaded 100 items`.

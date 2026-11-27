@@ -100,6 +100,8 @@ namespace gView.Framework.Cartography
                 original.MapServiceProperties?.Clone()
                 ?? new MapServiceProperties();
 
+            TileScales = original.TileScales;
+
             SetResourceContainer(original.ResourceContainer);
             SetMapEventHooks(original.MapEventHooks);
 
@@ -1375,6 +1377,8 @@ namespace gView.Framework.Cartography
 
             #endregion
 
+            TileScales = MapTileScales.FromPersistString((string)stream.Load("TileScales", String.Empty));
+
             foreach (var eventHook in _eventHooks.EventHooks?.Where(h => h.Type == HookEventType.OnLoaded) ?? [])
             {
                 try
@@ -1537,6 +1541,11 @@ namespace gView.Framework.Cartography
             MapServiceProperties.Save(stream);
 
             #endregion
+
+            if (_tileScales.Length > 0)
+            {
+                stream.Save("TileScales", MapTileScales.ToPersistString(_tileScales));
+            }
         }
 
         private class PersistableClasses : IPersistable
@@ -1891,6 +1900,17 @@ namespace gView.Framework.Cartography
         public IMapEventHooks MapEventHooks => _eventHooks;
 
         public IMapServiceProperties MapServiceProperties { get; protected set; }
+
+        private double[] _tileScales = [];
+        /// <summary>
+        /// Fixed scales (denominators, descending) the map is designed for when rendered
+        /// into a tile cache. Empty: the map is not designed for fixed scales.
+        /// </summary>
+        public double[] TileScales
+        {
+            get => _tileScales;
+            set => _tileScales = MapTileScales.Normalize(value);
+        }
 
         #region Map / Layer Description
 

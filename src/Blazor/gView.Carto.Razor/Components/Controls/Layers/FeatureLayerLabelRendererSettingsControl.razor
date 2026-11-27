@@ -78,6 +78,15 @@
                     </MudListItem>
                 </MudList>
             </GvCard>
+
+            @if (Layer?.LabelRenderer is not null)
+            {
+                <TileScaleRendererCard Map="Map"
+                                       Layer="Layer"
+                                       Renderer="Layer.LabelRenderer"
+                                       Labels="true"
+                                       OnRendererCreated="OnTileScaleRendererCreated" />
+            }
         </GvGridItem>
         <GvGridItem Span="2">
             @if (Layer?.LabelRenderer is not null && _selectedRendererType is not null)
@@ -187,6 +196,26 @@
 
             SelectRenderer(Layer.LabelRenderer);
         }
+    });
+
+    private void OnTileScaleRendererCreated(IRenderer renderer) => Handle(() =>
+    {
+        if (Layer is null || renderer is not ILabelRenderer labelRenderer)
+        {
+            return;
+        }
+
+        if (_labelRenderers is not null)
+        {
+            // replace the (default) instance of this renderer type in the list,
+            // otherwise switching the renderer type and back would show the old one
+            _labelRenderers = _labelRenderers
+                .Select(r => r.GetType() == labelRenderer.GetType() ? labelRenderer : r)
+                .ToArray();
+        }
+
+        Layer.LabelRenderer = labelRenderer;
+        SelectRenderer(labelRenderer);
     });
 
     private Task OnImportRendererClickAsync() => HandleAsync(async () =>

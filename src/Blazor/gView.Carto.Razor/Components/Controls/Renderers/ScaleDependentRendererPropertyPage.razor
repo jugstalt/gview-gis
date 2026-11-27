@@ -1,4 +1,4 @@
-@using gView.Framework.Cartography.Rendering.Abstractions
+﻿@using gView.Framework.Cartography.Rendering.Abstractions
 @inherits BaseHandler
 
 @if (_layer is not null)
@@ -72,6 +72,11 @@
                     item.MaximumScale = (int)scaledependent.MaximumScale;
                 }
 
+                if(rendererItem is ITileScaleItem tileScaleItem)
+                {
+                    item.TileScale = tileScaleItem.TileScale;
+                }
+
                 _rendererItems.Add(item);
             }
         }
@@ -98,6 +103,11 @@
             {
                 scaledependent.MinimumScale = rendererItem.MinimumScale;
                 scaledependent.MaximumScale = rendererItem.MaximumScale;
+            }
+
+            if(item is ITileScaleItem tileScaleItem)
+            {
+                tileScaleItem.TileScale = rendererItem.TileScale;
             }
 
             _renderer.RendererItems.Add(item);

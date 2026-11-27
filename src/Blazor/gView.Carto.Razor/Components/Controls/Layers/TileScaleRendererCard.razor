@@ -1,0 +1,62 @@
+@using gView.Framework.Cartography.Rendering.TileScales
+@inject ICartoApplicationScopeService AppScope
+@inherits BaseHandler
+
+@if (_tileScales.Length > 0 && Renderer is not null && Layer is not null)
+{
+    <GvCard Title="Tile Scales">
+        <MudList Dense="true" T="string"
+                 Style="padding:0px">
+            <MudListItem Style="white-space:nowrap;overflow:hidden"
+                         Dense="true"
+                         OnClick="OnClickAsync">
+                @(TileScaleRendererPlan.IsScaleDependentRenderer(Renderer)
+                    ? "Sync with tile scales ..."
+                    : "Convert to scale dependent ...")
+            </MudListItem>
+        </MudList>
+    </GvCard>
+}
+
+@code {
+    [Parameter] public IMap? Map { get; set; }
+    [Parameter] public IFeatureLayer? Layer { get; set; }
+    [Parameter] public IRenderer? Renderer { get; set; }
+    [Parameter] public bool Labels { get; set; }
+    [Parameter] public EventCallback<IRenderer> OnRendererCreated { get; set; }
+
+    private double[] _tileScales = [];
+
+    protected override void OnParametersSet()
+    {
+        base.OnParametersSet();
+
+        _tileScales = (Map as gView.Framework.Cartography.Map)?.TileScales ?? [];
+    }
+
+    private Task OnClickAsync() => HandleAsync(async () =>
+    {
+        if (Renderer is null || Layer is null)
+        {
+            return;
+        }
+
+        var (minScale, maxScale) = TileScaleVisibility.VisibleRange(Layer, Labels);
+        var plan = TileScaleRendererPlan.Create(Renderer, _tileScales, minScale, maxScale);
+
+        var model = await AppScope.ShowModalDialog(
+            typeof(TileScaleRendererDialog),
+            plan.IsConversion ? "Convert to scale dependent renderer" : "Sync with tile scales",
+            new TileScaleRendererDialogModel()
+            {
+                Plan = plan,
+                LayerName = Layer.Title,
+                Labels = Labels
+            });
+
+        if (model?.Plan is not null && model.Plan.HasChanges)
+        {
+            await OnRendererCreated.InvokeAsync(model.Plan.Build());
+        }
+    });
+}

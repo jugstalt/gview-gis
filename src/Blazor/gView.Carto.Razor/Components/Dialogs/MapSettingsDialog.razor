@@ -37,6 +37,9 @@
                     <MudListItem Icon="@IconService.FromString("basic:cloud-connect")" Style="white-space:nowrap"
                                  Value="Page.MapService" Text="Map Service"
                                  OnClick="() => _drawerIsOpen = false"/>
+                    <MudListItem Icon="@IconService.FromString("basic:table")" Style="white-space:nowrap"
+                                 Value="Page.TileScales" Text="Tile Scales"
+                                 OnClick="() => _drawerIsOpen = false"/>
                 </MudList>
             </MudDrawer>
         </MudDrawerContainer>
@@ -173,6 +176,53 @@
                     </GvCard>
 
             }
+            else if(Page.TileScales.Equals(_currentTab))
+            {
+                <GvCard Title="Tile Scales">
+                    <GvCardContent>
+                        @GvUtilities.InfoText("Fixed scales this map is designed for, eg. when it is rendered into a tile cache. In the layer settings (Feature/Label Renderer) the current renderer can be converted into a scale dependent renderer with one copy per tile scale. One scale denominator per line, eg. 25000 or 1:25.000. Empty: the map is not designed for fixed scales. These scales are independent of the tile cache metadata of a published service.")
+
+                        <MudButtonGroup Variant="Variant.Outlined" Color="Color.Primary" Size="MudBlazor.Size.Small">
+                            <MudButton OnClick="() => SetTileScales(MapTileScales.OrtsplanPreset)">1:1.000.000 … 1:1.000</MudButton>
+                            <MudButton OnClick="() => SetTileScales(MapTileScales.WebMercatorPreset())">Web Mercator (zoom 0-21)</MudButton>
+                            <MudButton OnClick="() => SetTileScales([])">Clear</MudButton>
+                        </MudButtonGroup>
+
+                        <MudTextField T="string" Label="Scales (1:...)" Lines="12"
+                                      Value="_tileScalesText"
+                                      ValueChanged="OnTileScalesTextChanged" />
+
+                        @if (_tileScalesInvalid.Length > 0)
+                        {
+                            <MudAlert Severity="Severity.Warning" Dense>
+                                Ignored (no valid scale): @String.Join(", ", _tileScalesInvalid)
+                            </MudAlert>
+                        }
+                    </GvCardContent>
+                </GvCard>
+
+                @if (Model.Map.TileScales.Length > 0)
+                {
+                    <GvCard Title="Levels">
+                        <GvCardContent>
+                            @GvUtilities.InfoText("Each level is drawn from the geometric mean to its neighbour levels on, so the map always shows the nearest level and there are no gaps or overlaps between levels.")
+                            <table style="width:100%;text-align:left">
+                                <tr>
+                                    <th>Tile Scale</th>
+                                    <th>Drawn from … to</th>
+                                </tr>
+                                @foreach (var level in gView.Framework.Cartography.Rendering.TileScales.TileScaleLevel.Create(Model.Map.TileScales).OrderByDescending(l => l.Scale))
+                                {
+                                    <tr>
+                                        <td>@gView.Framework.Cartography.Rendering.TileScales.TileScaleLevel.FormatScale(level.Scale)</td>
+                                        <td>@gView.Framework.Cartography.Rendering.TileScales.TileScaleLevel.FormatRange(level.MinimumScale, level.MaximumScale)</td>
+                                    </tr>
+                                }
+                            </table>
+                        </GvCardContent>
+                    </GvCard>
+                }
+            }
             else if(Page.MapService.Equals(_currentTab))
             {
                 if (Model.Map.MapServiceProperties is MapServiceProperties mapServiceProperties)
@@ -268,7 +318,8 @@
         DefaultLayerSpatialReference = 3,
         Description = 4,
         Resources = 5,
-        MapService = 6
+        MapService = 6,
+        TileScales = 7
     }
     private bool _drawerIsOpen = false;
     private Page _currentTab = Page.General;
@@ -289,6 +340,9 @@
     ];
 
     private ILayer[] _tableLayers = [];
+
+    private string _tileScalesText = "";
+    private string[] _tileScalesInvalid = [];
 
     protected override void OnParametersSet()
     {
@@ -349,6 +403,8 @@
     protected override void OnInitialized()
     {
         base.OnInitialized();
+
+        _tileScalesText = MapTileScales.ToText(Model.Map?.TileScales);
     }
 
     private void OnSetLabelSmoothing(SymbolSmoothing smooting) => Handle(() => 
@@ -404,6 +460,26 @@
 
                 symbol.SymbolSmoothingMode = smooting;
             }
+        }
+    });
+
+    private void OnTileScalesTextChanged(string text) => Handle(() =>
+    {
+        _tileScalesText = text;
+
+        if (Model.Map is not null)
+        {
+            Model.Map.TileScales = MapTileScales.Parse(text, out _tileScalesInvalid);
+        }
+    });
+
+    private void SetTileScales(double[] scales) => Handle(() =>
+    {
+        if (Model.Map is not null)
+        {
+            Model.Map.TileScales = scales;
+            _tileScalesText = MapTileScales.ToText(Model.Map.TileScales);
+            _tileScalesInvalid = [];
         }
     });
 

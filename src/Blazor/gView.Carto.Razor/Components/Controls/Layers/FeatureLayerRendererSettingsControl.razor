@@ -47,6 +47,12 @@
                         </MudListItem>
                     </MudList>
                 </GvCard>
+
+                <TileScaleRendererCard Map="Map"
+                                       Layer="Layer"
+                                       Renderer="Layer.FeatureRenderer"
+                                       Labels="false"
+                                       OnRendererCreated="OnTileScaleRendererCreated" />
             }
         </GvGridItem>
 
@@ -164,6 +170,26 @@
 
             SelectRenderer(Layer.FeatureRenderer);
         }
+    });
+
+    private void OnTileScaleRendererCreated(IRenderer renderer) => Handle(() =>
+    {
+        if (Layer is null || renderer is not IFeatureRenderer featureRenderer)
+        {
+            return;
+        }
+
+        if (_featureRenderers is not null)
+        {
+            // replace the (default) instance of this renderer type in the list,
+            // otherwise switching the renderer type and back would show the old one
+            _featureRenderers = _featureRenderers
+                .Select(r => r.GetType() == featureRenderer.GetType() ? featureRenderer : r)
+                .ToArray();
+        }
+
+        Layer.FeatureRenderer = featureRenderer;
+        SelectRenderer(featureRenderer);
     });
 
     private Task OnImportRendererClickAsync() => HandleAsync(async () =>

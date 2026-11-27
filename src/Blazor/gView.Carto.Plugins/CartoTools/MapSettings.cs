@@ -111,6 +111,12 @@ internal class MapSettings : ICartoButton
 
             #endregion
 
+            #region Tile Scales
+
+            original.TileScales = clone.TileScales;
+
+            #endregion
+
             await scope.EventBus.FireRefreshMapAsync();
         }
 

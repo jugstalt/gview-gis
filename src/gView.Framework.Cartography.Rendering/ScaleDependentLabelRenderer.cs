@@ -291,6 +291,7 @@ namespace gView.Framework.Cartography.Rendering
 
                 _renderer.MinimumScale = (double)stream.Load("MinScale", 0.0);
                 _renderer.MaximumScale = (double)stream.Load("MaxScale", 0.0);
+                _renderer.TileScale = (double)stream.Load("TileScale", 0.0);
 
                 _renderer.Renderer = stream.Load("Renderer", null) as ILabelRenderer;
             }
@@ -304,6 +305,10 @@ namespace gView.Framework.Cartography.Rendering
 
                 stream.Save("MinScale", _renderer.MinimumScale);
                 stream.Save("MaxScale", _renderer.MaximumScale);
+                if (_renderer.TileScale > 0)
+                {
+                    stream.Save("TileScale", _renderer.TileScale);
+                }
 
                 stream.Save("Renderer", _renderer.Renderer);
             }
@@ -315,10 +320,11 @@ namespace gView.Framework.Cartography.Rendering
             ILabelRenderer,
             ILegendGroup,
             IScaledependent,
-            IRendererGroupItem
+            IRendererGroupItem,
+            ITileScaleItem
         {
             private ILabelRenderer _renderer = null;
-            private double _minScale = 0, _maxScale = 0;
+            private double _minScale = 0, _maxScale = 0, _tileScale = 0;
 
             public ScaleRenderer(ILabelRenderer renderer)
             {
@@ -360,6 +366,12 @@ namespace gView.Framework.Cartography.Rendering
                 set { _maxScale = value; }
             }
             #endregion
+
+            public double TileScale
+            {
+                get { return _tileScale; }
+                set { _tileScale = value; }
+            }
 
             #region ILabelRenderer Member
 
@@ -471,6 +483,7 @@ namespace gView.Framework.Cartography.Rendering
                 ScaleRenderer scaleRenderer = new ScaleRenderer(renderer);
                 scaleRenderer._minScale = _minScale;
                 scaleRenderer._maxScale = _maxScale;
+                scaleRenderer._tileScale = _tileScale;
                 return scaleRenderer;
             }
 
@@ -494,6 +507,7 @@ namespace gView.Framework.Cartography.Rendering
                 ScaleRenderer scaleRenderer = new ScaleRenderer(renderer);
                 scaleRenderer._minScale = _minScale;
                 scaleRenderer._maxScale = _maxScale;
+                scaleRenderer._tileScale = _tileScale;
 
                 return scaleRenderer;
             }
