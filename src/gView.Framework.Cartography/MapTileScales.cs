@@ -80,6 +80,51 @@ namespace gView.Framework.Cartography
             return Normalize(result);
         }
 
+        /// <summary>
+        /// The tile scale the map should snap to after a zoom, null: don't snap.
+        /// <list type="bullet">
+        /// <item>the current scale is already a tile scale (within <paramref name="tolerance"/>): null</item>
+        /// <item>zoomed in (scale denominator got smaller than <paramref name="previousScale"/>): the next tile scale &lt;= current</item>
+        /// <item>otherwise (zoomed out, first view, scale set): the next tile scale &gt;= current</item>
+        /// <item>no tile scale in that direction (beyond the outermost levels): null, the map zooms freely</item>
+        /// </list>
+        /// </summary>
+        public static double? SnapScale(IEnumerable<double>? tileScales, double currentScale, double? previousScale, double tolerance = 0.01)
+        {
+            var scales = Normalize(tileScales);
+            if (scales.Length == 0 || currentScale <= 0)
+            {
+                return null;
+            }
+
+            if (scales.Any(s => Math.Abs(s - currentScale) <= s * tolerance))
+            {
+                return null;
+            }
+
+            bool zoomedIn = previousScale > 0 && currentScale < previousScale.Value * (1 - tolerance);
+
+            return zoomedIn
+                ? scales.Where(s => s <= currentScale).Cast<double?>().FirstOrDefault()                 // descending → largest below
+                : scales.Where(s => s >= currentScale).Cast<double?>().LastOrDefault();                 // smallest above
+        }
+
+        /// <summary>
+        /// The tile scale whose level range (geometric mean to the neighbours) contains the scale.
+        /// </summary>
+        public static double? CurrentLevel(IEnumerable<double>? tileScales, double scale)
+        {
+            var scales = Normalize(tileScales);
+            if (scales.Length == 0 || scale <= 0)
+            {
+                return null;
+            }
+
+            return scales
+                .OrderBy(s => Math.Abs(Math.Log(s) - Math.Log(scale)))
+                .First();
+        }
+
         public static string ToText(IEnumerable<double>? scales)
             => String.Join(Environment.NewLine, Normalize(scales).Select(s => s.ToString(CultureInfo.InvariantCulture)));
 

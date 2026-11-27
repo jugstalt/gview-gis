@@ -192,6 +192,9 @@
                                       Value="_tileScalesText"
                                       ValueChanged="OnTileScalesTextChanged" />
 
+                        <MudCheckBox T="bool" Label="Snap to tile scales: after zooming the map snaps to the next tile scale (also in the status bar)"
+                                     @bind-Value="Model.Map.SnapToTileScales" />
+
                         @if (_tileScalesInvalid.Length > 0)
                         {
                             <MudAlert Severity="Severity.Warning" Dense>

@@ -253,10 +253,35 @@ public class TileScaleRendererPlanTests
     [Fact]
     public void Map_TileScales_AreNormalizedAndCloned()
     {
-        var map = new Map { TileScales = [1000, 5000, 1000, -1] };
+        var map = new Map { TileScales = [1000, 5000, 1000, -1], SnapToTileScales = true };
 
         Assert.Equal([5000, 1000], map.TileScales);
-        Assert.Equal([5000, 1000], ((Map)map.Clone()).TileScales);
+        var clone = (Map)map.Clone();
+        Assert.Equal([5000, 1000], clone.TileScales);
+        Assert.True(clone.SnapToTileScales);
+    }
+
+    [Theory]
+    [InlineData(1414.0, 1000.0, 2500.0)]      // zoomed out from 1:1000 → next level out
+    [InlineData(1768.0, 2500.0, 1000.0)]      // zoomed in from 1:2500 → next level in
+    [InlineData(3000.0, null, 5000.0)]      // no previous scale (scale set, first view) → next level out
+    [InlineData(3000.0, 3000.0, 5000.0)]      // pan / scale unchanged → next level out
+    [InlineData(1005.0, 2500.0, null)]      // already a tile scale (within 1 %)
+    [InlineData(9000.0, 5000.0, null)]      // zoomed out beyond the outermost level → free
+    [InlineData(500.0, 1000.0, null)]       // zoomed in beyond the innermost level → free
+    public void MapTileScales_SnapScale(double current, double? previous, double? expected)
+    {
+        Assert.Equal(expected, MapTileScales.SnapScale([1000, 2500, 5000], current, previous));
+    }
+
+    [Theory]
+    [InlineData(1580, 1000)]
+    [InlineData(1582, 2500)]
+    [InlineData(100, 1000)]
+    [InlineData(1e7, 5000)]
+    public void MapTileScales_CurrentLevel_UsesGeometricMeanBoundaries(double scale, double expected)
+    {
+        Assert.Equal(expected, MapTileScales.CurrentLevel([1000, 2500, 5000], scale));
     }
 
     #endregion

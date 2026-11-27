@@ -114,6 +114,7 @@ internal class MapSettings : ICartoButton
             #region Tile Scales
 
             original.TileScales = clone.TileScales;
+            original.SnapToTileScales = clone.SnapToTileScales;
 
             #endregion
 

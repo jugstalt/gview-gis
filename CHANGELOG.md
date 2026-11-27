@@ -208,6 +208,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   renderer and get the new range, missing levels get a copy of the nearest level, items that fit no
   tile scale stay unchanged. A preview shows every change before it is applied. Items remember their
   tile scale (`TileScale`, optional in the map document) and are listed as `1:1.000 (… – 1:1.581)`.
+- Carto: with Tile Scales the status bar shows the tile level of the current map scale (`Tile 1:1.000`,
+  the level whose renderers are drawn); a click lists the tile scales and zooms to one. `Snap` (status
+  bar or Map Settings → Tile Scales, stored in the map document) snaps the map to the tile scales after
+  zooming: zooming out goes to the next smaller tile scale, zooming in to the next larger one, beyond the
+  outermost levels the map zooms freely.
 - Carto/Explorer: the attribute table status line shows the total, e.g. `Loaded 100 of 12,345 items`.
   The count runs in the background when the table opens or its filter changes (layer filter and table
   filter), only for classes that can count in the database; otherwise the text stays `Loaded 100 items`.

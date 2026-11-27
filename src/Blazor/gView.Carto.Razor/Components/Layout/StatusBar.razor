@@ -34,6 +34,40 @@
     <span class="gv-status-item clickable" title="Set map scale" @onclick="OnScaleClick">
         @(_scaleDominator > 0 ? $"1:{_scaleDominator.ToString("n0")} ({_level})" : "Scale")
     </span>
+
+    @* Tile Scales *@
+    @if (CartoDocument.CurrentMap is Map tileMap && tileMap.TileScales.Length > 0)
+    {
+        var currentLevel = MapTileScales.CurrentLevel(tileMap.TileScales, _scaleDominator);
+
+        <MudMenu Dense="true"
+                 AnchorOrigin="Origin.TopLeft"
+                 TransformOrigin="Origin.BottomLeft"
+                 Style="height:100%">
+            <ActivatorContent>
+                <span class="gv-status-item clickable" title="Tile scale level of the current map scale - click to zoom to a tile scale">
+                    @(currentLevel.HasValue ? $"Tile 1:{currentLevel.Value.ToString("n0")}" : "Tile")
+                    <MudIcon Icon="@Icons.Material.Filled.ArrowDropUp" Size="MudBlazor.Size.Small" />
+                </span>
+            </ActivatorContent>
+            <ChildContent>
+                @foreach (var tileScale in tileMap.TileScales)
+                {
+                    <MudMenuItem OnClick="() => SetMapScaleAsync(tileScale)">
+                        @(currentLevel == tileScale ? "● " : "")1:@tileScale.ToString("n0")
+                    </MudMenuItem>
+                }
+            </ChildContent>
+        </MudMenu>
+
+        <span class="gv-status-item clickable"
+              style="@(tileMap.SnapToTileScales ? "color:var(--gv-accent)" : "")"
+              title="@(tileMap.SnapToTileScales ? "Snap to tile scales is on: after zooming the map snaps to the next tile scale - click to switch off" : "Snap to tile scales is off - click to switch on")"
+              @onclick="() => ToggleSnapToTileScales(tileMap)">
+            <MudIcon Icon="@(tileMap.SnapToTileScales ? Icons.Material.Filled.GridOn : Icons.Material.Filled.GridOff)" Size="MudBlazor.Size.Small" />
+            Snap
+        </span>
+    }
 </div>
 
 @code {
@@ -71,9 +105,25 @@
 
         if (model != null && model.MapScaleDominator >= 1)
         {
-            CartoDocument.CurrentMap.Display.MapScale = model.MapScaleDominator;
+            await SetMapScaleAsync(model.MapScaleDominator);
+        }
+    });
 
-            await EventBus.FireMapZoomToAsync(CartoDocument.CurrentMap.Display.Envelope);
+    private Task SetMapScaleAsync(double mapScale) => HandleAsync(async () =>
+    {
+        CartoDocument.CurrentMap.Display.MapScale = mapScale;
+
+        await EventBus.FireMapZoomToAsync(CartoDocument.CurrentMap.Display.Envelope);
+    });
+
+    private Task ToggleSnapToTileScales(Map map) => HandleAsync(async () =>
+    {
+        map.SnapToTileScales = !map.SnapToTileScales;
+
+        if (map.SnapToTileScales && _scaleDominator > 0
+            && MapTileScales.SnapScale(map.TileScales, _scaleDominator, null) is double snapScale)
+        {
+            await SetMapScaleAsync(snapScale);
         }
     });
 

@@ -101,6 +101,7 @@ namespace gView.Framework.Cartography
                 ?? new MapServiceProperties();
 
             TileScales = original.TileScales;
+            SnapToTileScales = original.SnapToTileScales;
 
             SetResourceContainer(original.ResourceContainer);
             SetMapEventHooks(original.MapEventHooks);
@@ -1378,6 +1379,7 @@ namespace gView.Framework.Cartography
             #endregion
 
             TileScales = MapTileScales.FromPersistString((string)stream.Load("TileScales", String.Empty));
+            SnapToTileScales = (bool)stream.Load("SnapToTileScales", false);
 
             foreach (var eventHook in _eventHooks.EventHooks?.Where(h => h.Type == HookEventType.OnLoaded) ?? [])
             {
@@ -1545,6 +1547,10 @@ namespace gView.Framework.Cartography
             if (_tileScales.Length > 0)
             {
                 stream.Save("TileScales", MapTileScales.ToPersistString(_tileScales));
+            }
+            if (SnapToTileScales)
+            {
+                stream.Save("SnapToTileScales", true);
             }
         }
 
@@ -1911,6 +1917,11 @@ namespace gView.Framework.Cartography
             get => _tileScales;
             set => _tileScales = MapTileScales.Normalize(value);
         }
+
+        /// <summary>
+        /// Carto: after zooming the map snaps to the next tile scale (<see cref="TileScales"/>)
+        /// </summary>
+        public bool SnapToTileScales { get; set; }
 
         #region Map / Layer Description
 

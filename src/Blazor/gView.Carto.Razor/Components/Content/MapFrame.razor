@@ -30,6 +30,9 @@
     private bool _firstRendered = false;
     private IEnvelope? _lastBounds = null;
 
+    private double? _previousScale = null;
+    private bool _snapPending = false;
+
     protected override Task OnInitializedAsync() => HandleAsync(async () =>
     {
         await base.OnInitializedAsync();
@@ -66,6 +69,8 @@
     private Task HandleCartoDocumentLoadedAsync(ICartoDocument document) => HandleAsync(async () =>
     {
         _lastBounds = null;
+        _previousScale = null;
+        _snapPending = false;
 
         bool reused = await CreateMapControl();
 
@@ -173,6 +178,8 @@
             return;
         }
 
+        IEnvelope? snapToEnvelope = null;
+
         using (var mutex = await FuzzyMutexAsync.LockAsync(_mapControl.Id))
         {
             if (mutex.WasBlocked == false)
@@ -229,9 +236,64 @@
                             AppScope.Document?.Map?.Display?.DatumTransformations
                         ).Envelope;
                 MapRenderer.SetBoundsAndSize(mapBounds, size.Width, size.Height);
-                await MapRenderer.Rerender();
+
+                snapToEnvelope = SnapToTileScale();
+                if (snapToEnvelope is null)
+                {
+                    await MapRenderer.Rerender();
+                }
             }
         }
+
+        if (snapToEnvelope is not null)
+        {
+            // outside the mutex: the zoom triggers this handler again,
+            // that call must not be skipped as blocked
+            await HandleMapZoomToAsync(snapToEnvelope);
+        }
+    }
+
+    /// <summary>
+    /// Map Tile Scales with "snap": returns the envelope of the next tile scale
+    /// (direction of the zoom), null if the map is already at a tile scale or
+    /// snapping is off. The zoom caused by a snap is never snapped again.
+    /// </summary>
+    private IEnvelope? SnapToTileScale()
+    {
+        if (AppScope.Document?.Map is not Map map || map.Display is null)
+        {
+            return null;
+        }
+
+        double currentScale = map.Display.MapScale;
+        double? previousScale = _previousScale;
+        _previousScale = currentScale;
+
+        if (_snapPending)
+        {
+            _snapPending = false;
+            return null;
+        }
+
+        if (!map.SnapToTileScales)
+        {
+            return null;
+        }
+
+        var snapScale = MapTileScales.SnapScale(map.TileScales, currentScale, previousScale);
+        if (snapScale is null)
+        {
+            return null;
+        }
+
+        map.Display.MapScale = snapScale.Value;
+        _previousScale = snapScale.Value;
+        _snapPending = true;
+
+        return new Envelope(map.Display.Envelope)
+        {
+            Srs = map.Display.SpatialReference?.EpsgCode ?? 0
+        };
     }
 
     private Task HandleMapViewResetStarted(object sender, Event e)
