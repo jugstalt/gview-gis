@@ -28,6 +28,7 @@ public sealed class GeometricTransformerProj4Managed : DatumGridShiftProviderMan
     static GeometricTransformerProj4Managed()
     {
         Proj4Net.Core.IO.Paths.PROJ_LIB = GeometricTransformerFactory.PROJ_LIB;
+        Proj4NetInitializer.EnsureInitialized();
     }
 
     public GeometricTransformerProj4Managed(IDatumTransformations datumTransformations)

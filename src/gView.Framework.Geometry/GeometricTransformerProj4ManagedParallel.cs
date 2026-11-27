@@ -29,6 +29,7 @@ public sealed class GeometricTransformerProj4ManagedParallel : DatumGridShiftPro
     static GeometricTransformerProj4ManagedParallel()
     {
         Proj4Net.Core.IO.Paths.PROJ_LIB = GeometricTransformerFactory.PROJ_LIB;
+        Proj4NetInitializer.EnsureInitialized();
     }
 
     public GeometricTransformerProj4ManagedParallel(IDatumTransformations datumTransformations)
