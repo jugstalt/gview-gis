@@ -228,6 +228,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   a single symbol opens the symbol editor below the item, items with more symbols (eg. Value Map) show the
   first three and `+n` and open the renderer. Each item can scale all its symbols at once; only one
   scale bar is open at a time, below its item.
+- Carto: the items of the Scale Dependent / Scale Dependent Label / Group renderers are edited live: changes
+  to an item's renderer or properties go into the group at once, `Done` is gone and the layer dialog's
+  `Apply`/`Cancel` decide (before, `Apply` without `Done` lost the changes). A sticky header above the
+  item stays visible while scrolling: back to the list, `Prev`/`Next` to the neighbour item (eg. the next
+  tile scale) and `Revert` to restore the item as it was when it was opened.
 - Carto: copy and paste renderers between the items of the Scale Dependent / Group renderers: `Copy` takes
   the renderer of an item, `Paste` replaces the renderer of another item and keeps its scale range and
   tile scale (eg. the label renderer of the small scales with blockout text and an abbreviation field).

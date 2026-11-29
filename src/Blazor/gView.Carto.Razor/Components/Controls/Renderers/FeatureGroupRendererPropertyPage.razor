@@ -1,9 +1,9 @@
-@using gView.Framework.Cartography.Rendering.Abstractions
+﻿@using gView.Framework.Cartography.Rendering.Abstractions
 @inherits BaseHandler
 
 @if (_layer is not null)
 {
-    <RendererGroupControl TItem="RendererGroupItem"
+    <RendererGroupControl GroupTitle="@_renderer?.Name" TItem="RendererGroupItem"
                           TRenderer="IFeatureRenderer"
                           Layer="_layer"
                           RendererItems="_rendererItems"
@@ -63,7 +63,9 @@
 
                 var item = new RendererGroupItem()
                 {
-                    Renderer = (IRenderer?)rendererItem.Renderer?.Clone()
+                    // the same instance as in the group: edits of an item are live
+                    // (no "Done" needed, Apply/Cancel of the layer dialog decide)
+                    Renderer = rendererItem.Renderer
                 };
 
 
@@ -79,11 +81,15 @@
             return;
         }
 
-        _renderer.RendererItems.Clear(); // ToDo: Release, Dispose? in them RendererItem Class?
+        // remove only: Clear() would release the renderers, they are the instances of the items
+        while (_renderer.RendererItems.Count > 0)
+        {
+            _renderer.RendererItems.RemoveAt(0);
+        }
 
         foreach (var rendererItem in _rendererItems)
         {
-            var item = _renderer.RendererItems.Create(rendererItem.Renderer?.Clone() as IRenderer);
+            var item = rendererItem.Renderer is null ? null : _renderer.RendererItems.Create(rendererItem.Renderer);
             if (item is null)
             {
                 continue;

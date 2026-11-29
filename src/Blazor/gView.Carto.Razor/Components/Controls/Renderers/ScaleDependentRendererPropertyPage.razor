@@ -3,7 +3,7 @@
 
 @if (_layer is not null)
 {
-    <RendererGroupControl TItem="ScaleDependentRendererGroupItem"
+    <RendererGroupControl GroupTitle="@_renderer?.Name" TItem="ScaleDependentRendererGroupItem"
                           TRenderer="IFeatureRenderer"
                           Layer="_layer"
                           RendererItems="_rendererItems"
@@ -63,7 +63,9 @@
 
                 var item = new ScaleDependentRendererGroupItem()
                 {
-                    Renderer = (IRenderer?)rendererItem.Renderer?.Clone()
+                    // the same instance as in the group: edits of an item are live
+                    // (no "Done" needed, Apply/Cancel of the layer dialog decide)
+                    Renderer = rendererItem.Renderer
                 };
 
                 if(rendererItem is IScaledependent scaledependent)
@@ -89,11 +91,15 @@
             return;
         }
 
-        _renderer.RendererItems.Clear(); // ToDo: Release, Dispose? in them RendererItem Class?
+        // remove only: Clear() would release the renderers, they are the instances of the items
+        while (_renderer.RendererItems.Count > 0)
+        {
+            _renderer.RendererItems.RemoveAt(0);
+        }
 
         foreach(var rendererItem in _rendererItems)
         {
-            var item = _renderer.RendererItems.Create(rendererItem.Renderer?.Clone() as IRenderer);
+            var item = rendererItem.Renderer is null ? null : _renderer.RendererItems.Create(rendererItem.Renderer);
             if(item is null)
             {
                 continue;

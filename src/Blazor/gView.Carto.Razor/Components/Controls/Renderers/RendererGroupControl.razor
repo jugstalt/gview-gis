@@ -11,35 +11,52 @@
 @typeparam TItem where TItem : IRendererGroupItem, ICopy
 @typeparam TRenderer where TRenderer : IRenderer
 
-@if(_editRendererItem is not null)
+@if (_editRendererItem is not null || _editItem is not null)
 {
-    <GvCard Title="@_editRendererItem.Renderer?.Name">
-        <GvCardContent>
-            @if (_propertyPageRenderFragment is not null)
-            {
-                @(_propertyPageRenderFragment)
-            }
-        </GvCardContent>
-        <GvCardActions>
-            <MudButton Color="Color.Primary"
-                       Variant="Variant.Filled"
-                       OnClick="EditRendererCommit">Done</MudButton>
-        </GvCardActions>
-    </GvCard>
-}
-else if(_editItem is not null)
-{
-    <GvCard Title="@_editItem.ToString()">
-        <GvCardContent>
-            <PropertyGridControl Instance="_editItem"
-                                 OnPropertyChanged="(p) => {}"/>
-        </GvCardContent>
-        <GvCardActions>
-            <MudButton Color="Color.Primary"
-                       Variant="Variant.Filled"
-                       OnClick="EditRendererItemCommit">Done</MudButton>
-        </GvCardActions>
-    </GvCard>
+    var current = (_editRendererItem ?? _editItem)!;
+    var index = RendererItems.IndexOf(current);
+
+    @* sticky: always visible while scrolling through a long renderer page;
+       edits are live, so there is no "Done" - back, prev/next and revert only *@
+    <div style="position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:4px 8px;margin-bottom:6px;background:var(--mud-palette-surface);border-bottom:1px solid var(--mud-palette-lines-default)">
+        <MudButton Variant="Variant.Text" Color="Color.Primary" Size="MudBlazor.Size.Small"
+                   StartIcon="@Icons.Material.Filled.ArrowBack"
+                   OnClick="BackToList">@(string.IsNullOrEmpty(GroupTitle) ? "Back" : GroupTitle)</MudButton>
+        <MudText Typo="Typo.body2" Style="opacity:.6">›</MudText>
+        <MudText Typo="Typo.body2" Style="flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
+            @(_editItem is not null ? $"{current} – Properties" : current.ToString())
+        </MudText>
+        <MudIconButton Icon="@Icons.Material.Filled.Undo" Size="MudBlazor.Size.Small"
+                       title="Revert: restore this item as it was when it was opened"
+                       OnClick="RevertCurrentAsync" />
+        <MudButton Variant="Variant.Text" Size="MudBlazor.Size.Small"
+                   StartIcon="@Icons.Material.Filled.ChevronLeft"
+                   Disabled="index <= 0"
+                   OnClick="() => GoToItemAsync(index - 1)">Prev</MudButton>
+        <MudText Typo="Typo.caption">@(index + 1)/@RendererItems.Count</MudText>
+        <MudButton Variant="Variant.Text" Size="MudBlazor.Size.Small"
+                   EndIcon="@Icons.Material.Filled.ChevronRight"
+                   Disabled="index < 0 || index >= RendererItems.Count - 1"
+                   OnClick="() => GoToItemAsync(index + 1)">Next</MudButton>
+    </div>
+
+    @if (_editRendererItem is not null)
+    {
+        @if (_propertyPageRenderFragment is not null)
+        {
+            @(_propertyPageRenderFragment)
+        }
+        else
+        {
+            <MudText Typo="Typo.body2">This renderer has no settings.</MudText>
+        }
+    }
+    else
+    {
+        <PropertyGridControl @key="_editItemVersion"
+                             Instance="_editItem!"
+                             OnPropertyChanged="(p) => OnRendererItemChanged.InvokeAsync(_editItem)" />
+    }
 }
 else if(_deleteItem is not null)
 {
@@ -184,6 +201,8 @@ else
 
 @code {
     [Parameter] public List<TItem> RendererItems { get; set; } = [];
+    /// <summary>name of the group renderer, shown as "back" in the edit header</summary>
+    [Parameter] public string? GroupTitle { get; set; }
     [Parameter] public IFeatureLayer? Layer { get; set; }
     [Parameter] public EventCallback<TRenderer> OnAddNewRendererItem { get; set; }
     [Parameter] public EventCallback<TItem> OnRendererChanged{ get; set; }
@@ -311,7 +330,105 @@ else
         }
     });
 
+    #region Edit header: back, prev/next, revert (edits are live)
+
+    // the state of the item when it was opened: renderer clone + item property values
+    private TItem? _revertItem = default(TItem);
+    private int _editItemVersion;
+    private IRenderer? _revertRenderer;
+    private Dictionary<System.Reflection.PropertyInfo, object?>? _revertProperties;
+
+    private IEnumerable<System.Reflection.PropertyInfo> ItemProperties
+        => typeof(TItem).GetProperties()
+                        .Where(p => p.CanRead && p.CanWrite
+                                    && p.GetCustomAttribute<BrowsableAttribute>()?.Browsable == true);
+
+    private void RememberForRevert(TItem item)
+    {
+        if (item.Equals(_revertItem))
+        {
+            return;
+        }
+
+        _revertItem = item;
+        _revertRenderer = item.Renderer?.Clone() as IRenderer;
+        _revertProperties = ItemProperties.ToDictionary(p => p, p => p.GetValue(item));
+    }
+
+    private Task RevertCurrentAsync() => HandleAsync(async () =>
+    {
+        var item = _editRendererItem ?? _editItem;
+        if (item is null || !item.Equals(_revertItem))
+        {
+            return;
+        }
+
+        if (_revertRenderer?.Clone() is IRenderer renderer)
+        {
+            item.Renderer = renderer;
+        }
+        foreach (var (property, value) in _revertProperties ?? [])
+        {
+            property.SetValue(item, value);
+        }
+
+        await OnRendererChanged.InvokeAsync(item);
+
+        // reopen: the property page must show the restored renderer instance
+        if (_editRendererItem is not null)
+        {
+            OpenRendererEditor(item);
+        }
+        else
+        {
+            _editItemVersion++;   // new property grid with the restored values
+        }
+    });
+
+    private Task GoToItemAsync(int index) => HandleAsync(async () =>
+    {
+        if (index < 0 || index >= RendererItems.Count)
+        {
+            return;
+        }
+
+        var item = RendererItems[index];
+        if (_editRendererItem is not null)
+        {
+            await OnRendererChanged.InvokeAsync(_editRendererItem);
+            EditRenderer(item);
+        }
+        else
+        {
+            EditRendererItem(item);
+        }
+    });
+
+    private Task BackToList() => HandleAsync(async () =>
+    {
+        if (_editRendererItem is not null)
+        {
+            // edits are already live, this only refreshes the group (eg. legend)
+            await OnRendererChanged.InvokeAsync(_editRendererItem);
+        }
+
+        _editRendererItem = default(TItem);
+        _editItem = default(TItem);
+        _revertItem = default(TItem);
+        _revertRenderer = null;
+        _revertProperties = null;
+    });
+
+    #endregion
+
     private void EditRenderer(TItem rendererItem) => Handle(() =>
+    {
+        RememberForRevert(rendererItem);
+        _editItem = default(TItem);
+        OpenRendererEditor(rendererItem);
+    });
+
+    private void OpenRendererEditor(TItem rendererItem)
     {
         _editRendererItem = rendererItem;
         _propertyPageRenderFragment = null;
@@ -332,23 +449,19 @@ else
                 }
                 layerClone.Class = Layer.Class;
 
+                var renderer = _editRendererItem.Renderer;
                 _propertyPageRenderFragment = new RenderFragment(builder =>
                 {
                     var sequence = 0;
                     builder.OpenComponent(sequence, propertyPage.PropertyPageType);
+                    // a new page per renderer instance (prev/next, revert): pages initialize once
+                    builder.SetKey(renderer);
                     builder.AddAttribute(++sequence, "Instance", layerClone);
                     builder.CloseComponent();
                 });
             }
         }
-    });
-
-    private Task EditRendererCommit() => HandleAsync(async () =>
-    {
-        await OnRendererChanged.InvokeAsync(_editRendererItem);
-
-        _editRendererItem = default(TItem);
-    });
+    }
 
     private void OnSymbolsClick(TItem rendererItem, int legendCount) => Handle(() =>
     {
@@ -457,14 +570,11 @@ else
 
     private void EditRendererItem(TItem rendererItem)
     {
+        RememberForRevert(rendererItem);
+        _editRendererItem = default(TItem);
         _editItem = rendererItem;
+        _editItemVersion++;
     }
-
-    private Task EditRendererItemCommit() => HandleAsync(async () =>
-    {
-        await OnRendererItemChanged.InvokeAsync(_editItem);
-        _editItem = default(TItem);
-    });
 
     private void DeleteRendererItem(TItem rendererItem)
     {
