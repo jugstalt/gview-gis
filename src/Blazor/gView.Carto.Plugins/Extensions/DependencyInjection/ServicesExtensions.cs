@@ -39,6 +39,7 @@ static public class ServicesExtensions
             .AddDisplayService()
             .AddScoped<ICartoInteractiveToolService, CartoInteractiveToolService>()
             .AddScoped<ISymbolClipboard, SymbolClipboardService>()
+            .AddScoped<IRendererClipboard, RendererClipboardService>()
             .AddScoped<ICartoApplicationScopeService, CartoApplicationScopeService>();
     }
 

@@ -4,8 +4,10 @@
 
 @inject PluginManagerService PluginManager
 @inject ICartoDocumentService CartoDocument
+@inject IServiceProvider ServiceProvider
 
 @inherits BaseHandler
+@implements IDisposable
 @typeparam TItem where TItem : IRendererGroupItem, ICopy
 @typeparam TRenderer where TRenderer : IRenderer
 
@@ -113,6 +115,19 @@ else
                                Size="MudBlazor.Size.Small"
                                Color="Color.Secondary"
                                aria-label="delete"></MudIconButton>
+                @if (_rendererClipboard is not null)
+                {
+                    <MudIconButton Icon="@Icons.Material.Outlined.ContentCopy"
+                                   OnClick="() => CopyRenderer(context)"
+                                   Size="MudBlazor.Size.Small"
+                                   Disabled="context.Renderer is null"
+                                   title="Copy the renderer of this item" />
+                    <MudIconButton Icon="@Icons.Material.Outlined.ContentPaste"
+                                   OnClick="() => PasteRenderer(context)"
+                                   Size="MudBlazor.Size.Small"
+                                   Disabled="@(!CanPasteRenderer())"
+                                   title="@(CanPasteRenderer() ? $"Paste: replace the renderer of this item with the copied {_rendererClipboard.Renderer!.Name} (scale range stays)" : "Paste renderer (copy an item first)")" />
+                }
                 @if (legendCount > 0)
                 {
                     <span style="cursor:pointer;display:inline-flex;align-items:center;gap:2px;min-width:96px"
@@ -185,6 +200,69 @@ else
     private TItem? _editItem = default(TItem);
     private TItem? _deleteItem = default(TItem);
     private TItem? _inlineSymbolItem = default(TItem);
+
+    #region Renderer clipboard (copy one item's renderer into other items, also of other layers)
+
+    private IRendererClipboard? _rendererClipboard;
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+
+        _rendererClipboard = ServiceProvider.GetService(typeof(IRendererClipboard)) as IRendererClipboard;
+        if (_rendererClipboard is not null)
+        {
+            _rendererClipboard.Changed += OnRendererClipboardChanged;
+        }
+    }
+
+    private void OnRendererClipboardChanged() => InvokeAsync(StateHasChanged);
+
+    private bool CanPasteRenderer()
+        => _rendererClipboard?.CanPaste(typeof(TRenderer), Layer?.LayerGeometryType ?? GeometryType.Unknown) == true;
+
+    private void CopyRenderer(TItem rendererItem) => Handle(() =>
+    {
+        if (rendererItem.Renderer is not null)
+        {
+            _rendererClipboard?.Copy(rendererItem.Renderer, Layer?.LayerGeometryType ?? GeometryType.Unknown);
+        }
+    });
+
+    private Task PasteRenderer(TItem rendererItem) => HandleAsync(async () =>
+    {
+        if (!CanPasteRenderer()
+            || _rendererClipboard!.Renderer!.Clone() is not TRenderer renderer)
+        {
+            return;
+        }
+
+        // the item (scale range, tile scale) stays, only its renderer is replaced
+        rendererItem.Renderer = renderer;
+
+        if (rendererItem.Equals(_inlineSymbolItem))
+        {
+            _inlineSymbolItem = default(TItem);
+        }
+        if (rendererItem.Equals(_scaleItem))
+        {
+            // the scale bar's originals belong to the replaced renderer
+            _scaleOriginals.Remove(rendererItem);
+            _scaleItem = default(TItem);
+        }
+
+        await OnRendererChanged.InvokeAsync(rendererItem);
+    });
+
+    public void Dispose()
+    {
+        if (_rendererClipboard is not null)
+        {
+            _rendererClipboard.Changed -= OnRendererClipboardChanged;
+        }
+    }
+
+    #endregion
 
     async protected override Task OnParametersSetAsync()
     {

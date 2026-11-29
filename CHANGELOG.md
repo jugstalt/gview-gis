@@ -228,6 +228,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   a single symbol opens the symbol editor below the item, items with more symbols (eg. Value Map) show the
   first three and `+n` and open the renderer. Each item can scale all its symbols at once; only one
   scale bar is open at a time, below its item.
+- Carto: copy and paste renderers between the items of the Scale Dependent / Group renderers: `Copy` takes
+  the renderer of an item, `Paste` replaces the renderer of another item and keeps its scale range and
+  tile scale (eg. the label renderer of the small scales with blockout text and an abbreviation field).
+  The clipboard lasts for the Carto session, so it also works between layers; feature renderers only
+  between layers of the same geometry type.
 - Carto: in the TOC the legend of a layer with tile scale items is grouped by tile scale (`1:1.000`, …), the
   level of the current map scale is highlighted. Only the Carto TOC, published legends are unchanged.
 - Carto/Explorer: the attribute table status line shows the total, e.g. `Loaded 100 of 12,345 items`.
