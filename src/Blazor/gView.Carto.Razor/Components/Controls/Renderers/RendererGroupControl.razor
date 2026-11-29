@@ -1,4 +1,4 @@
-@using System.ComponentModel
+﻿@using System.ComponentModel
 @using gView.Framework.Cartography.Rendering.Abstractions
 @using gView.Framework.Cartography.Extensions
 
@@ -131,11 +131,26 @@ else
                 <span style="flex:1 1 auto;overflow:hidden;text-overflow:ellipsis">@(context.ToString())</span>
                 @if (legendCount > 0)
                 {
-                    <SymbolScaleControl ButtonSize="MudBlazor.Size.Small"
-                                        Title="@(legendCount == 1 ? "Scale symbol" : $"Scale all {legendCount} symbols of this item")"
-                                        Scale="(factor) => ScaleItemSymbolsAsync(context, factor)" />
+                    var scaleOpen = _scaleItem is not null && _scaleItem.Equals(context);
+                    <MudIconButton Size="MudBlazor.Size.Small"
+                                   Icon="@Icons.Material.Outlined.PhotoSizeSelectSmall"
+                                   Color="@(scaleOpen ? Color.Primary : Color.Default)"
+                                   title="@(legendCount == 1 ? "Scale symbol" : $"Scale all {legendCount} symbols of this item")"
+                                   OnClick="() => ToggleScale(context)" />
                 }
             </div>
+            @if (_scaleItem is not null && _scaleItem.Equals(context) && legendCount > 0)
+            {
+                @* one bar at a time: opening another item removes (and cancels) this one *@
+                <div style="margin:0 0 6px 40px">
+                    <SymbolScaleControl @key="context"
+                                        Begin="() => BeginScale(context)"
+                                        Preview="(factor) => PreviewScale(context, factor)"
+                                        Commit="() => CommitScale(context)"
+                                        Cancel="() => CancelScale(context)"
+                                        OnClose="() => _scaleItem = default(TItem)" />
+                </div>
+            }
             @if (_inlineSymbolItem is not null && _inlineSymbolItem.Equals(context) && legendCount == 1
                  && legendGroup!.LegendItem(0) is ISymbol inlineSymbol)
             {
@@ -283,33 +298,84 @@ else
         await OnRendererChanged.InvokeAsync(rendererItem);
     });
 
-    private async Task<int> ScaleItemSymbolsAsync(TItem rendererItem, float factor)
+    #region Scale all symbols of an item (preview from the originals until Apply)
+
+    private TItem? _scaleItem = default(TItem);
+    // original symbols per item: opening another item initializes its bar before the
+    // previous bar is disposed (and cancels), so the originals must not be shared
+    private readonly Dictionary<object, ISymbol?[]> _scaleOriginals = new(ReferenceEqualityComparer.Instance);
+
+    private void ToggleScale(TItem rendererItem)
+        => _scaleItem = rendererItem.Equals(_scaleItem) ? default(TItem) : rendererItem;
+
+    private Task BeginScale(TItem rendererItem)
     {
-        if (rendererItem.Renderer is not ILegendGroup legendGroup)
+        if (rendererItem.Renderer is ILegendGroup legendGroup)
         {
-            return 0;
+            _scaleOriginals[rendererItem] = Enumerable.Range(0, legendGroup.LegendItemCount)
+                                                      // private copies: the renderer releases (disposes) replaced symbols
+                                                      .Select(i => (legendGroup.LegendItem(i) as ISymbol)?.Clone() as ISymbol)
+                                                      .ToArray();
         }
 
-        int limited = 0;
-        var legendItems = Enumerable.Range(0, legendGroup.LegendItemCount)
-                                    .Select(i => legendGroup.LegendItem(i))
-                                    .ToArray();
+        return Task.CompletedTask;
+    }
 
-        foreach (var legendItem in legendItems)
+    private async Task<int> PreviewScale(TItem rendererItem, float factor)
+    {
+        int limited = 0;
+
+        await SetItemSymbols(rendererItem, original =>
         {
-            if (legendItem is ISymbol symbol)
+            var result = original.ScaleSymbol(factor);
+            limited += result.Limited;
+            return result.Symbol;
+        });
+
+        return limited;
+    }
+
+    private Task CommitScale(TItem rendererItem)
+    {
+        _scaleOriginals.Remove(rendererItem);
+        return Task.CompletedTask;
+    }
+
+    private async Task CancelScale(TItem rendererItem)
+    {
+        await SetItemSymbols(rendererItem, original => (ISymbol)original.Clone());
+        _scaleOriginals.Remove(rendererItem);
+    }
+
+    /// <summary>
+    /// replaces the legend items (by index) with a symbol created from the original
+    /// </summary>
+    private async Task SetItemSymbols(TItem rendererItem, Func<ISymbol, ISymbol> create)
+    {
+        if (!_scaleOriginals.TryGetValue(rendererItem, out var originals)
+            || rendererItem.Renderer is not ILegendGroup legendGroup
+            || legendGroup.LegendItemCount != originals.Length)
+        {
+            return;
+        }
+
+        var current = Enumerable.Range(0, legendGroup.LegendItemCount)
+                                .Select(i => legendGroup.LegendItem(i))
+                                .ToArray();
+
+        for (int i = 0; i < current.Length; i++)
+        {
+            if (current[i] is not null && originals[i] is ISymbol original)
             {
-                var result = symbol.ScaleSymbol(factor);
-                legendGroup.SetSymbol(legendItem, result.Symbol);
-                limited += result.Limited;
+                legendGroup.SetSymbol(current[i], create(original));
             }
         }
 
         await OnRendererChanged.InvokeAsync(rendererItem);
-        StateHasChanged();
-
-        return limited;
+        await InvokeAsync(StateHasChanged);
     }
+
+    #endregion
 
     private void EditRendererItem(TItem rendererItem)
     {

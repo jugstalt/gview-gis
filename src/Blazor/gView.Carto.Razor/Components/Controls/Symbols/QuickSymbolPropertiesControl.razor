@@ -48,7 +48,11 @@
                                    title="Paste symbol"
                                    OnClick="PasteSymbol" />
                 }
-                <SymbolScaleControl Scale="ScaleSymbolAsync" />
+                <MudIconButton Size="MudBlazor.Size.Medium"
+                               Icon="@Icons.Material.Outlined.PhotoSizeSelectSmall"
+                               Color="@(_scaleOpen ? Color.Primary : Color.Default)"
+                               title="Scale symbol (line widths, sizes, offsets, font size)"
+                               OnClick="() => _scaleOpen = !_scaleOpen" />
                 <MudIconButton Size="MudBlazor.Size.Medium" 
                                Color="Color.Primary"
                                Icon="@Icons.Material.Outlined.Settings"
@@ -62,6 +66,14 @@
                                    OnClick="DeleteSymbol" />
                 }
             </MudToolBar>
+            @if (_scaleOpen)
+            {
+                <SymbolScaleControl Begin="BeginScale"
+                                    Preview="PreviewScale"
+                                    Commit="CommitScale"
+                                    Cancel="CancelScale"
+                                    OnClose="() => _scaleOpen = false" />
+            }
         </GvGridItem>
         @if (ShowPropertyGrid && _quickSymbolProperties is not null)
         {
@@ -182,23 +194,64 @@ else if(SymbolDefaultGeometry != GeometryType.Unknown)
         }
     });
 
-    private async Task<int> ScaleSymbolAsync(float factor)
+    #region Scale (preview from the original symbol until Apply)
+
+    private bool _scaleOpen;
+    private ISymbol? _scaleOriginal;
+    private bool _scalePreviewed;
+
+    private Task BeginScale()
     {
-        if (Symbol is null)
+        // a private copy: the renderer releases (disposes) a symbol when it is replaced,
+        // the original itself is gone after the first preview
+        _scaleOriginal = Symbol?.Clone() as ISymbol;
+        _scalePreviewed = false;
+        return Task.CompletedTask;
+    }
+
+    private async Task<int> PreviewScale(float factor)
+    {
+        if (_scaleOriginal is null)
         {
             return 0;
         }
 
-        var result = Symbol.ScaleSymbol(factor);
-
-        _undoSymbol = Symbol.Clone() as ISymbol;
-        Symbol = result.Symbol;
-
-        SetQuickSymbolProperties();
-        await SymbolChanged.InvokeAsync(Symbol);
+        var result = _scaleOriginal.ScaleSymbol(factor);
+        _scalePreviewed = true;
+        await SetScaledSymbol(result.Symbol);
 
         return result.Limited;
     }
+
+    private Task CommitScale()
+    {
+        if (_scaleOriginal is not null && _scalePreviewed)
+        {
+            _undoSymbol = _scaleOriginal;
+        }
+        _scaleOriginal = null;
+
+        return Task.CompletedTask;
+    }
+
+    private async Task CancelScale()
+    {
+        if (_scaleOriginal is not null && _scalePreviewed)
+        {
+            await SetScaledSymbol(_scaleOriginal);
+        }
+        _scaleOriginal = null;
+    }
+
+    private async Task SetScaledSymbol(ISymbol symbol)
+    {
+        Symbol = symbol;
+
+        SetQuickSymbolProperties();
+        await SymbolChanged.InvokeAsync(Symbol);
+    }
+
+    #endregion
 
     private Task UndoSymbol() => HandleAsync(async () =>
     {
