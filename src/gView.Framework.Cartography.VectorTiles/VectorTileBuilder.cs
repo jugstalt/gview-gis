@@ -1,4 +1,4 @@
-using gView.Framework.Cartography.VectorTiles.Extensions;
+﻿using gView.Framework.Cartography.VectorTiles.Extensions;
 using gView.Framework.Common;
 using gView.Framework.Core.Carto;
 using gView.Framework.Core.Common;
@@ -239,6 +239,20 @@ public sealed class VectorTileBuilder
         foreach (var label in labels)
         {
             label.Renderer.PrepareQueryFilter(_map.Display, layer, filter);
+        }
+
+        // the same features as the raster tiles: renderers that only draw some classes at this
+        // scale (eg. Value Map with "query only features of these classes") restrict the query,
+        // the labels of this level must agree, otherwise there is no restriction
+        var queryRestriction = QueryRestriction.ForRenderers(layer, filter.MapScale,
+            [layer.FeatureRenderer, .. labels.Select(l => (object?)l.Renderer)]);
+        if (queryRestriction.IsNoFeatures)
+        {
+            return;
+        }
+        if (queryRestriction.Kind == QueryRestrictionKind.Where)
+        {
+            filter.WhereClause = queryRestriction.Combine(filter.WhereClause);
         }
 
         using var cursor = await fClass.GetFeatures(filter);

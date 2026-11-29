@@ -258,6 +258,20 @@ namespace gView.Framework.Cartography.LayerRenderers
                     labelRenderer.PrepareQueryFilter(_map.Display, layer, filter);
                 }
 
+                // renderers that only draw some classes (eg. Value Map with "query only features of
+                // these classes") restrict the query - labels in the same query must agree, otherwise
+                // there is no restriction
+                var queryRestriction = QueryRestriction.ForRenderers(layer, filter.MapScale,
+                    [renderer, _useLabelRenderer ? labelRenderer : null]);
+                if (queryRestriction.IsNoFeatures)
+                {
+                    return;
+                }
+                if (queryRestriction.Kind == QueryRestrictionKind.Where)
+                {
+                    filter.WhereClause = queryRestriction.Combine(filter.WhereClause);
+                }
+
                 #endregion
 
                 var hasFeatureLabelPriority = layer.FeatureLabelPriority.HasValue && layer.FeatureLabelPriority != RenderLabelPriority.Always;

@@ -1,4 +1,5 @@
-﻿using gView.Framework.Common;
+﻿using gView.Framework.Cartography.Rendering.QueryRestrictions;
+using gView.Framework.Common;
 using gView.Framework.Core.Carto;
 using gView.Framework.Core.Common;
 using gView.Framework.Core.Data;
@@ -15,7 +16,7 @@ using System.Threading.Tasks;
 namespace gView.Framework.Cartography.Rendering
 {
     [RegisterPlugIn("9D278A19-9547-4BC5-824E-E4F45EA1BB7A")]
-    public class QuantityRenderer : Cloner, IFeatureRenderer, IDefault, ILegendGroup, ILegendDependentFields
+    public class QuantityRenderer : Cloner, IFeatureRenderer, IDefault, ILegendGroup, ILegendDependentFields, IQueryRestrictionRenderer, IDrawsFeatureRenderer
     {
         private string _valueField = string.Empty;
         private ISymbol _defaultSymbol = null;
@@ -23,6 +24,7 @@ namespace gView.Framework.Cartography.Rendering
         private GeometryType _geometryType = GeometryType.Unknown;
         private SymbolRotation _symbolRotation;
         private bool _useRefscale = true;
+        private bool _queryOnlyClassValues = false;
 
         public QuantityRenderer()
         {
@@ -47,6 +49,61 @@ namespace gView.Framework.Cartography.Rendering
 
                 _valueField = value;
             }
+        }
+
+        /// <summary>
+        /// Query only the features inside the class ranges (where restriction), see
+        /// <see cref="GetQueryRestrictionAvailability(IFeatureLayer)"/>. Default: off.
+        /// </summary>
+        public bool QueryOnlyClassValues
+        {
+            get => _queryOnlyClassValues;
+            set => _queryOnlyClassValues = value;
+        }
+
+        public QueryRestrictionAvailability GetQueryRestrictionAvailability(IFeatureLayer layer)
+        {
+            var field = string.IsNullOrEmpty(_valueField) ? null : layer?.FeatureClass?.FindField(_valueField);
+            if (field is null)
+            {
+                return QueryRestrictionAvailability.NoValueField;
+            }
+
+            if (!field.IsNumericField())
+            {
+                return QueryRestrictionAvailability.FieldType;
+            }
+
+            if (_defaultSymbol != null)
+            {
+                return QueryRestrictionAvailability.AllOtherValues;
+            }
+
+            int count = _quantityClasses?.Count(q => q != null) ?? 0;
+            if (count == 0)
+            {
+                return QueryRestrictionAvailability.NoClasses;
+            }
+
+            if (count > QueryRestrictionBuilder.MaxValues)
+            {
+                return QueryRestrictionAvailability.TooManyValues;
+            }
+
+            return QueryRestrictionAvailability.Available;
+        }
+
+        public QueryRestriction GetQueryRestriction(IFeatureLayer layer, double mapScale)
+        {
+            if (!_queryOnlyClassValues
+                || GetQueryRestrictionAvailability(layer) != QueryRestrictionAvailability.Available)
+            {
+                return QueryRestriction.AllFeatures;
+            }
+
+            return QueryRestrictionBuilder.Ranges(
+                layer.FeatureClass.FindField(_valueField),
+                _quantityClasses.Where(q => q?.Symbol != null).Select(q => (q.Min, q.Max)));
         }
 
         public ISymbol DefaultSymbol
@@ -127,6 +184,31 @@ namespace gView.Framework.Cartography.Rendering
         }
 
         #region IFeatureRenderer Member
+
+        /// <summary>
+        /// Same lookup as <see cref="Draw"/>: the first class whose range contains the value, else the default symbol.
+        /// </summary>
+        public bool DrawsFeature(IFeature feature, double mapScale)
+        {
+            object od = feature[_valueField];
+            if (od != null && od != DBNull.Value)
+            {
+                try
+                {
+                    double d = Convert.ToDouble(od);
+                    var qClass = _quantityClasses.FirstOrDefault(q => q != null && q.Min <= d && q.Max >= d);
+                    if (qClass != null)
+                    {
+                        return qClass.Symbol != null;
+                    }
+                }
+                catch
+                {
+                }
+            }
+
+            return _defaultSymbol != null;
+        }
 
         public void Draw(IDisplay disp, IFeature feature)
         {
@@ -285,6 +367,7 @@ if (layer.FeatureClass.GeometryType == geometryType.Unknown ||
 
             _valueField = (string)stream.Load("field", "");
             _defaultSymbol = (ISymbol)stream.Load("default");
+            _queryOnlyClassValues = (bool)stream.Load("queryOnlyClassValues", false);
 
             QuantityClass qClass;
             while ((qClass = (QuantityClass)stream.Load("qClass", null, new QuantityClass())) != null)
@@ -297,6 +380,10 @@ if (layer.FeatureClass.GeometryType == geometryType.Unknown ||
         {
             stream.Save("field", _valueField);
             stream.Save("default", _defaultSymbol);
+            if (_queryOnlyClassValues)
+            {
+                stream.Save("queryOnlyClassValues", true);
+            }
 
             if (_quantityClasses != null)
             {
@@ -342,6 +429,7 @@ if (layer.FeatureClass.GeometryType == geometryType.Unknown ||
             }
             renderer._geometryType = _geometryType;
             renderer._symbolRotation = (SymbolRotation)_symbolRotation.Clone();
+            renderer._queryOnlyClassValues = _queryOnlyClassValues;
             return renderer;
         }
 

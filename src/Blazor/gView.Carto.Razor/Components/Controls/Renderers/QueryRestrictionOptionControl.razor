@@ -1,0 +1,37 @@
+@using gView.Framework.Cartography.Rendering.QueryRestrictions
+@using gView.Framework.Core.FDB
+
+@*
+    Option of class renderers (Value Map, Quantity): query only the features of the classes.
+    Disabled with a short reason, if not possible (all other values, field type, too many classes).
+*@
+
+<MudTooltip Text="Only the features of these classes are queried from the data source (where filter). Faster, if many features have no class, eg. at a scale level that leaves out classes. Off: all features are queried, features without a class are not drawn.">
+    <MudCheckBox T="bool"
+                 Dense="true"
+                 Label="Query only features of these classes (faster)"
+                 Disabled="@(Availability != QueryRestrictionAvailability.Available)"
+                 Value="@(Value && Availability == QueryRestrictionAvailability.Available)"
+                 ValueChanged="(value) => ValueChanged.InvokeAsync(value)" />
+</MudTooltip>
+@if (Availability != QueryRestrictionAvailability.Available)
+{
+    <MudText Typo="Typo.caption" Style="opacity:.75;display:block;margin-left:12px">@Availability.Description()</MudText>
+}
+else if (Value && !IsDatabaseSource)
+{
+    <MudText Typo="Typo.caption" Color="Color.Warning" Style="display:block;margin-left:12px">
+        Check the map: the data source must support this where filter (eg. web services, files).
+    </MudText>
+}
+
+@code {
+    [Parameter] public bool Value { get; set; }
+    [Parameter] public EventCallback<bool> ValueChanged { get; set; }
+    [Parameter] public QueryRestrictionAvailability Availability { get; set; }
+    [Parameter] public IFeatureLayer? Layer { get; set; }
+
+    private bool IsDatabaseSource
+        => Layer?.FeatureClass is not IWebFeatureClass
+        && Layer?.FeatureClass?.Dataset is IFeatureDatabase;
+}

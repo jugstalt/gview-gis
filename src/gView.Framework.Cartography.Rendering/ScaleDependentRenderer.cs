@@ -19,9 +19,21 @@ namespace gView.Framework.Cartography.Rendering
         IGroupRenderer,
         IFeatureRenderer,
         IDefault,
-        ILegendGroup
+        ILegendGroup,
+        IQueryRestrictionRenderer, IDrawsFeatureRenderer
     {
         private RendererList _rendererItems;
+
+        #region IQueryRestrictionRenderer
+
+        public QueryRestriction GetQueryRestriction(IFeatureLayer layer, double mapScale)
+            => QueryRestrictions.GroupQueryRestriction.ForGroup(_rendererItems, layer, mapScale);
+
+        public bool DrawsFeature(IFeature feature, double mapScale)
+            => QueryRestrictions.GroupQueryRestriction.DrawsFeature(_rendererItems, feature, mapScale);
+
+        #endregion
+
         private bool _useRefScale = true;
 
         public ScaleDependentRenderer()

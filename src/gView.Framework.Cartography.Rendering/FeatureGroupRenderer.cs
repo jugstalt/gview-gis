@@ -1,4 +1,4 @@
-using gView.Framework.Cartography.Rendering.Abstractions;
+﻿using gView.Framework.Cartography.Rendering.Abstractions;
 using gView.Framework.Common;
 using gView.Framework.Core.Carto;
 using gView.Framework.Core.Common;
@@ -15,8 +15,18 @@ using System.Threading.Tasks;
 namespace gView.Framework.Cartography.Rendering;
 
 [RegisterPlugIn("2F814C8E-A8B7-442a-BB8B-410F2022F89A")]
-public class FeatureGroupRenderer : Cloner, IGroupRenderer, IFeatureRenderer, IDefault, ILegendGroup, ISimplify
+public class FeatureGroupRenderer : Cloner, IGroupRenderer, IFeatureRenderer, IDefault, ILegendGroup, ISimplify, IQueryRestrictionRenderer, IDrawsFeatureRenderer
 {
+    #region IQueryRestrictionRenderer
+
+    public QueryRestriction GetQueryRestriction(IFeatureLayer layer, double mapScale)
+        => QueryRestrictions.GroupQueryRestriction.ForGroup(_rendererItems, layer, mapScale);
+
+    public bool DrawsFeature(IFeature feature, double mapScale)
+        => QueryRestrictions.GroupQueryRestriction.DrawsFeature(_rendererItems, feature, mapScale);
+
+    #endregion
+
     private RendererGroup _rendererItems;
     private bool _useRefScale = true;
 

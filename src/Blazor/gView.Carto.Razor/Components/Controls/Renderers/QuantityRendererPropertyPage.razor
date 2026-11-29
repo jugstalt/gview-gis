@@ -1,4 +1,4 @@
-@using gView.Carto.Razor.Components.Controls.Renderers.Models
+﻿@using gView.Carto.Razor.Components.Controls.Renderers.Models
 @using gView.Framework.Core.Data.Cursors
 @using gView.Framework.Data.Filters
 @using gView.Framework.Cartography.Rendering.Classification
@@ -48,7 +48,9 @@
                         </MudSelect>
                     </GvGridItem>
                     <GvGridItem>
-
+                        <QueryRestrictionOptionControl Layer="_layer"
+                                                       Availability="_renderer.GetQueryRestrictionAvailability(_layer)"
+                                                       @bind-Value="_renderer.QueryOnlyClassValues" />
                     </GvGridItem>
                 </GvGrid>
                 <MudPaper Elevation="24">

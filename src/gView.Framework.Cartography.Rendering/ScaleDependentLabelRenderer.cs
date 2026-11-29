@@ -18,9 +18,18 @@ namespace gView.Framework.Cartography.Rendering
         ILabelRenderer,
         IGroupRenderer,
         ILegendGroup,
-        IDefault
+        IDefault,
+        IQueryRestrictionRenderer
     {
         private RendererList _renderers;
+
+        #region IQueryRestrictionRenderer
+
+        public QueryRestriction GetQueryRestriction(IFeatureLayer layer, double mapScale)
+            => QueryRestrictions.GroupQueryRestriction.ForGroup(_renderers, layer, mapScale);
+
+        #endregion
+
 
         public ScaleDependentLabelRenderer()
         {

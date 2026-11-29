@@ -60,6 +60,16 @@
                     </MudSelect>
                 </GvGridItem>
             </GvGrid>
+            <MudTooltip Text="Eg. a Value Map that leaves out classes at a scale level: their features are not labeled there either. With 'Query only features of these classes' at the feature renderer, the query of the labels is restricted the same way.">
+                <MudCheckBox T="bool" Dense="true"
+                             Disabled="@(_layer.FeatureRenderer is null)"
+                             Label="Only label features drawn by the feature renderer"
+                             @bind-Value="_renderer.LabelOnlyDrawnFeatures" />
+            </MudTooltip>
+            @if (_layer.FeatureRenderer is null)
+            {
+                <MudText Typo="Typo.caption" Style="opacity:.75;display:block;margin-left:12px">The layer has no feature renderer.</MudText>
+            }
         </GvCardContent>
     </GvCard>
 

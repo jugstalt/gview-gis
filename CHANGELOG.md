@@ -233,6 +233,22 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   tile scale (eg. the label renderer of the small scales with blockout text and an abbreviation field).
   The clipboard lasts for the Carto session, so it also works between layers; feature renderers only
   between layers of the same geometry type.
+- Value Map and Quantity renderer: option `Query only features of these classes (faster)` (default off).
+  Only the features of the classes are queried from the data source (`KATEG IN ('A','B')`, Quantity:
+  the class ranges), instead of loading every feature and drawing only some. Useful with scale
+  dependent renderers whose small scale levels leave out classes (eg. no Gemeindestraßen at 1:1.000.000).
+  Not available with "All other values" / a default symbol, for other than text/integer (Value Map) or
+  numeric (Quantity) fields and with more than 500 classes (the option is greyed out with the reason).
+  Scale Dependent and Group renderers combine the restrictions of their items active at the map scale
+  (OR); an item without restriction means no restriction. Labels drawn in the same query must agree,
+  otherwise the query is not restricted. Used for map drawing (Carto, map services, raster tile caches)
+  and for vector tile caches, so both contain the same features.
+- Simple/Advanced label renderer: option `Only label features drawn by the feature renderer` (Behavior,
+  default off). A feature is labeled only if the feature renderer of the layer draws it at the map scale
+  (Value Map: a class with a symbol or "All other values", Quantity: a range or the default symbol, Scale
+  Dependent / Group: an item active at the scale), eg. no labels for the Gemeindestraßen a Value Map leaves
+  out at 1:1.000.000. The labels take over the query restriction of the feature renderer, so with `Query
+  only features of these classes` the label query (same or own pass, vector tiles) stays restricted.
 - Carto: in the TOC the legend of a layer with tile scale items is grouped by tile scale (`1:1.000`, …), the
   level of the current map scale is highlighted. Only the Carto TOC, published legends are unchanged.
 - Carto/Explorer: the attribute table status line shows the total, e.g. `Loaded 100 of 12,345 items`.

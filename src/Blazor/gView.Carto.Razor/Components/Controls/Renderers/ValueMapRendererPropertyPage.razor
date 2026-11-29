@@ -36,7 +36,9 @@
                     </MudSelect>
                 </GvGridItem>
                 <GvGridItem>
-
+                    <QueryRestrictionOptionControl Layer="_layer"
+                                                   Availability="_renderer.GetQueryRestrictionAvailability(_layer)"
+                                                   @bind-Value="_renderer.QueryOnlyClassValues" />
                 </GvGridItem>
             </GvGrid>
             <MudPaper Elevation="24">

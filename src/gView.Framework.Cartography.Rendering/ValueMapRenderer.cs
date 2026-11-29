@@ -1,4 +1,5 @@
-﻿using gView.Framework.Common;
+﻿using gView.Framework.Cartography.Rendering.QueryRestrictions;
+using gView.Framework.Common;
 using gView.Framework.Common.Collection;
 using gView.Framework.Core.Carto;
 using gView.Framework.Core.Data;
@@ -18,7 +19,7 @@ namespace gView.Framework.Cartography.Rendering;
 public enum LegendGroupCartographicMethod { Simple = 0, LegendOrdering = 1, LegendAndSymbolOrdering = 2 }
 
 [RegisterPlugIn("C7A92674-0120-4f3d-BC03-F1210136B5C6")]
-public class ValueMapRenderer : Cloner, IFeatureRenderer, IDefault, ILegendGroup, ILegendDependentFields
+public class ValueMapRenderer : Cloner, IFeatureRenderer, IDefault, ILegendGroup, ILegendDependentFields, IQueryRestrictionRenderer, IDrawsFeatureRenderer
 {
     public const string AllOtherValuesKey = "__gview_all_other_values__";
     public const string AllOtherValuesLabel = "All other values";
@@ -30,6 +31,7 @@ public class ValueMapRenderer : Cloner, IFeatureRenderer, IDefault, ILegendGroup
     private bool _useRefscale = true;
     private LegendGroupCartographicMethod _cartoMethod = LegendGroupCartographicMethod.Simple;
     private Dictionary<string, List<IFeature>> _features = null;
+    private bool _queryOnlyClassValues = false;
 
     public ValueMapRenderer()
     {
@@ -49,6 +51,87 @@ public class ValueMapRenderer : Cloner, IFeatureRenderer, IDefault, ILegendGroup
             symbol.Release();
         }
         _symbolTable.Clear();
+    }
+
+    /// <summary>
+    /// Query only the features of the classes (where restriction), see
+    /// <see cref="GetQueryRestrictionAvailability(IFeatureLayer)"/>. Default: off.
+    /// </summary>
+    public bool QueryOnlyClassValues
+    {
+        get => _queryOnlyClassValues;
+        set => _queryOnlyClassValues = value;
+    }
+
+    public QueryRestrictionAvailability GetQueryRestrictionAvailability(IFeatureLayer layer)
+    {
+        if (string.IsNullOrEmpty(_valueField))
+        {
+            return QueryRestrictions.QueryRestrictionAvailability.NoValueField;
+        }
+
+        var field = layer?.FeatureClass?.FindField(_valueField);
+        if (field is null)
+        {
+            return QueryRestrictions.QueryRestrictionAvailability.NoValueField;
+        }
+
+        if (!field.IsTextField() && !field.IsIntegerField())
+        {
+            return QueryRestrictions.QueryRestrictionAvailability.FieldType;
+        }
+
+        if (_cartoMethod != LegendGroupCartographicMethod.Simple)
+        {
+            return QueryRestrictions.QueryRestrictionAvailability.CartographicMethod;
+        }
+
+        if (_symbolTable.Keys.Any(k => k == AllOtherValuesKey))
+        {
+            return QueryRestrictions.QueryRestrictionAvailability.AllOtherValues;
+        }
+
+        int count = _symbolTable.Keys.Count();
+        if (count == 0)
+        {
+            return QueryRestrictions.QueryRestrictionAvailability.NoClasses;
+        }
+
+        if (count > QueryRestrictionBuilder.MaxValues)
+        {
+            return QueryRestrictions.QueryRestrictionAvailability.TooManyValues;
+        }
+
+        return QueryRestrictions.QueryRestrictionAvailability.Available;
+    }
+
+    public QueryRestriction GetQueryRestriction(IFeatureLayer layer, double mapScale)
+    {
+        if (!_queryOnlyClassValues
+            || GetQueryRestrictionAvailability(layer) != QueryRestrictions.QueryRestrictionAvailability.Available)
+        {
+            return QueryRestriction.AllFeatures;
+        }
+
+        return QueryRestrictionBuilder.InList(
+            layer.FeatureClass.FindField(_valueField),
+            _symbolTable.Keys.Where(k => k != null && _symbolTable[k] != null));
+    }
+
+    /// <summary>
+    /// Same lookup as <see cref="Draw"/>: the class of the value or "all other values".
+    /// </summary>
+    public bool DrawsFeature(IFeature feature, double mapScale)
+    {
+        object value = feature[_valueField];
+        string key = value?.ToString();
+
+        if (key != null && _symbolTable.ContainsKey(key))
+        {
+            return _symbolTable[key] != null;
+        }
+
+        return this[null] != null;
     }
 
     public string ValueField
@@ -503,6 +586,7 @@ public class ValueMapRenderer : Cloner, IFeatureRenderer, IDefault, ILegendGroup
         }
 
         _cartoMethod = (LegendGroupCartographicMethod)stream.Load("CartographicMethod", (int)LegendGroupCartographicMethod.Simple);
+        _queryOnlyClassValues = (bool)stream.Load("queryOnlyClassValues", false);
 
         ValueMapRendererSymbol sym;
         while ((sym = (ValueMapRendererSymbol)stream.Load("ValueMapSymbol", null, new ValueMapRendererSymbol())) != null)
@@ -517,6 +601,10 @@ public class ValueMapRenderer : Cloner, IFeatureRenderer, IDefault, ILegendGroup
         stream.Save("field", _valueField);
         //stream.Save("default", _defaultSymbol);
         stream.Save("CartographicMethod", (int)_cartoMethod);
+        if (_queryOnlyClassValues)
+        {
+            stream.Save("queryOnlyClassValues", true);
+        }
 
         foreach (string key in _symbolTable.Keys)
         {
@@ -643,6 +731,7 @@ public class ValueMapRenderer : Cloner, IFeatureRenderer, IDefault, ILegendGroup
         renderer._geometryType = _geometryType;
         renderer._symbolRotation = (SymbolRotation)_symbolRotation.Clone();
         renderer._cartoMethod = _cartoMethod;
+        renderer._queryOnlyClassValues = _queryOnlyClassValues;
 
         return renderer;
     }

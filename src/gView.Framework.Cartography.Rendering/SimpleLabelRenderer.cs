@@ -22,7 +22,7 @@ using System.Threading.Tasks;
 namespace gView.Framework.Cartography.Rendering
 {
     [RegisterPlugIn("92650F7D-CEC9-4418-9EA0-A8B09436AA7A")]
-    public class SimpleLabelRenderer : Cloner, ILabelRenderer, ILegendGroup, IDefault, IPriority
+    public class SimpleLabelRenderer : Cloner, ILabelRenderer, ILegendGroup, IDefault, IPriority, IQueryRestrictionRenderer
     {
         public enum RenderHowManyLabels 
         {
@@ -46,6 +46,9 @@ namespace gView.Framework.Cartography.Rendering
 
         private string _fieldname, _sizeField, _fontField, _expression;
         private bool _useExpression = false;
+        private bool _labelOnlyDrawnFeatures = false;
+        // the feature renderer of the layer, set in PrepareQueryFilter (on the render clone)
+        private IFeatureRenderer _drawnFeaturesRenderer = null;
         private ITextSymbol _symbol;
 
         private RenderHowManyLabels _howManyLabels = RenderHowManyLabels.OnPerFeature;
@@ -155,6 +158,27 @@ namespace gView.Framework.Cartography.Rendering
         private IEnvelope _clipEnvelope = null;
 
         virtual protected bool BeforeRenderFeature(IDisplay display, IFeature feature) => true;
+
+        /// <summary>
+        /// Label only the features the feature renderer of the layer draws (at the map scale),
+        /// eg. no labels for the classes a Value Map leaves out at a scale level. The query is
+        /// restricted like the one of the feature renderer. Default: off.
+        /// </summary>
+        public bool LabelOnlyDrawnFeatures
+        {
+            get => _labelOnlyDrawnFeatures;
+            set => _labelOnlyDrawnFeatures = value;
+        }
+
+        private bool IsDrawnFeature(IDisplay display, IFeature feature)
+            => !_labelOnlyDrawnFeatures
+            || _drawnFeaturesRenderer is not IDrawsFeatureRenderer drawsFeature
+            || drawsFeature.DrawsFeature(feature, display?.MapScale ?? 0);
+
+        public QueryRestriction GetQueryRestriction(IFeatureLayer layer, double mapScale)
+            => _labelOnlyDrawnFeatures && layer?.FeatureRenderer is IQueryRestrictionRenderer restrictionRenderer
+                ? restrictionRenderer.GetQueryRestriction(layer, mapScale)
+                : QueryRestriction.AllFeatures;
         virtual protected string ModifyEvaluatedLabel(IDisplay display, IFeature feature, string label) => label;
 
         /// <summary>
@@ -180,6 +204,11 @@ namespace gView.Framework.Cartography.Rendering
             {
                 return;
             }
+
+            _drawnFeaturesRenderer = _labelOnlyDrawnFeatures ? layer.FeatureRenderer : null;
+            // the fields the feature renderer needs to decide (eg. the Value Map field), also
+            // in a label pass of its own (PrepareQueryFilter of feature renderers only adds fields)
+            _drawnFeaturesRenderer?.PrepareQueryFilter(layer, filter);
 
             if (_useExpression)
             {
@@ -296,11 +325,11 @@ namespace gView.Framework.Cartography.Rendering
         }
 
         /// <summary>True if the renderer labels <paramref name="feature"/> at all (subclasses may skip features).</summary>
-        public bool LabelsFeature(IDisplay display, IFeature feature) => BeforeRenderFeature(display, feature);
+        public bool LabelsFeature(IDisplay display, IFeature feature) => IsDrawnFeature(display, feature) && BeforeRenderFeature(display, feature);
 
         public void Draw(IDisplay display, IFeatureLayer layer, IFeature feature)
         {
-            if (!BeforeRenderFeature(display, feature) || !(_symbol is ISymbol))
+            if (!IsDrawnFeature(display, feature) || !BeforeRenderFeature(display, feature) || !(_symbol is ISymbol))
             {
                 return;
             }
@@ -810,6 +839,7 @@ namespace gView.Framework.Cartography.Rendering
             _fontField = (string)stream.Load("Fontfield");
             _expression = (string)stream.Load("Expression", "");
             _useExpression = (bool)stream.Load("UseExpression", false);
+            _labelOnlyDrawnFeatures = (bool)stream.Load("labelOnlyDrawnFeatures", false);
 
             _symbol = (ITextSymbol)stream.Load("Symbol");
 
@@ -827,6 +857,10 @@ namespace gView.Framework.Cartography.Rendering
             stream.Save("Fontfield", _fontField);
             stream.Save("Expression", _expression);
             stream.Save("UseExpression", _useExpression);
+            if (_labelOnlyDrawnFeatures)
+            {
+                stream.Save("labelOnlyDrawnFeatures", true);
+            }
 
             stream.Save("Symbol", _symbol);
 
@@ -859,6 +893,7 @@ namespace gView.Framework.Cartography.Rendering
             renderer._sizeField = _sizeField;
             renderer._expression = _expression;
             renderer._useExpression = _useExpression;
+            renderer._labelOnlyDrawnFeatures = _labelOnlyDrawnFeatures;
             renderer._symbolRotation = (SymbolRotation)_symbolRotation.Clone();
             renderer._clipEnvelope = _clipEnvelope != null ? new Envelope(_clipEnvelope) : null;
             renderer._lineLabelling = _lineLabelling;
