@@ -1,0 +1,9 @@
+{
+    "name": "Basemap.at",
+    "epsg": 3857,
+    "urlTemplate": "https://mapsneu.wien.gv.at/basemap/geolandbasemap/normal/google3857/{z}/{y}/{x}.png",
+    "attribution": "&copy; <a href='https://basemap.at'>Basemap.at</a> contributors",
+    "opacity": 0.2,
+    "minZoom": 0,
+    "maxNativeZoom": 18
+}

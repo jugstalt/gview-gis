@@ -272,3 +272,5 @@ _config/gview-web.config
 
 # nuke
 .nuke/temp/
+/src/Blazor/gView.WebApps/misc/mapcontrol/crs/stmk_m34.json
+/src/Blazor/gView.WebApps/misc/mapcontrol/tiles/e_ortsplan.json
