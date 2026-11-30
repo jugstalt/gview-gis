@@ -413,6 +413,17 @@ public class WfsTests
         Assert.False(WFSRequest.IsNotSupported(operation, version));
     }
 
+    [Theory]
+    [InlineData("SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES=gv:c0&BBOX=1,2,3,4", false, 7, "[gv:c0] bbox=1,2,3,4, features=7")]
+    [InlineData("SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES=gv:c0&RESULTTYPE=hits", true, 42, "[gv:c0] no filter, hits=42")]
+    [InlineData("SERVICE=WFS&VERSION=1.1.0&REQUEST=GetFeature&FEATUREID=c0.1,c0.2", false, 2, "[gv:c0] resourceId=2, features=2")]
+    public void GetFeatureLogSummary_TypeNamesFilterAndCount(string request, bool hitsOnly, int count, string expected)
+    {
+        var parameters = WfsRequestParameters.Parse(request);
+
+        Assert.Equal(expected, WFSRequest.GetFeatureLogSummary(parameters, ["gv:c0"], count, hitsOnly));
+    }
+
     #endregion
 
     #region Helper

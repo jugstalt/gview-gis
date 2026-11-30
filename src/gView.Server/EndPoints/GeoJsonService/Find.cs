@@ -78,6 +78,21 @@ public class Find : BaseApiEndpoint
              .OrderBy(l => map.TOC.GetTOCElementOrder(l.toc!))
              .ToList();
 
+         if (request.SearchFields is { Length: > 0 } searchFields)
+         {
+             // a search field must be a text field of at least one searched layer (like outFields/orderBy: no silent drop)
+             var textFields = layers
+                 .SelectMany(l => l.layer.FeatureClass.Fields.ToEnumerable())
+                 .Where(f => f.IsStringType())
+                 .Select(f => f.name)
+                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
+             var unknown = searchFields.Where(name => !textFields.Contains(name)).ToArray();
+             if (unknown.Length > 0)
+             {
+                 throw new MapServerException($"searchFields: {String.Join(", ", unknown)} is not a text field of the searched layers");
+             }
+         }
+
          var results = new List<IdentifyResult>();
          foreach (var (layer, toc) in layers)
          {

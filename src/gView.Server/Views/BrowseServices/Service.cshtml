@@ -97,6 +97,10 @@
                 <span>Running since @Model.RunningSinceUtc.Value.ToString("yyyy-MM-dd HH:mm") UTC</span>
             }
         </div>
+        @if (Model.Description is not null)
+        {
+            <p class="hub-description">@Model.Description</p>
+        }
         <div class="hub-actions">
             <a class="btn" asp-action="ServiceCapabilities" asp-route-id="@id"><span class="ico ico-search"></span>Explore</a>
             @if (Model.CanUseTestMap)

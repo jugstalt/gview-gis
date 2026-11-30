@@ -115,7 +115,8 @@ public class ValueMapRenderer : Cloner, IFeatureRenderer, IDefault, ILegendGroup
 
         return QueryRestrictionBuilder.InList(
             layer.FeatureClass.FindField(_valueField),
-            _symbolTable.Keys.Where(k => k != null && _symbolTable[k] != null));
+            _symbolTable.Keys.Where(k => k != null && _symbolTable[k] != null),
+            (layer.FeatureClass as ISupportsSqlDialect)?.SqlDialect ?? SqlDialect.Unknown);
     }
 
     /// <summary>

@@ -103,7 +103,8 @@ namespace gView.Framework.Cartography.Rendering
 
             return QueryRestrictionBuilder.Ranges(
                 layer.FeatureClass.FindField(_valueField),
-                _quantityClasses.Where(q => q?.Symbol != null).Select(q => (q.Min, q.Max)));
+                _quantityClasses.Where(q => q?.Symbol != null).Select(q => (q.Min, q.Max)),
+                (layer.FeatureClass as ISupportsSqlDialect)?.SqlDialect ?? SqlDialect.Unknown);
         }
 
         public ISymbol DefaultSymbol

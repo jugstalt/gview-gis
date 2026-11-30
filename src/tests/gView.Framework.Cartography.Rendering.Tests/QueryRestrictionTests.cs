@@ -317,4 +317,29 @@ public class QueryRestrictionTests
     }
 
     #endregion
+
+    #region Field names
+
+    [Theory]
+    [InlineData("KATEG", SqlDialect.Unknown, "KATEG = 'A'")]
+    [InlineData("kateg", SqlDialect.PostgreSql, "kateg = 'A'")]
+    [InlineData("Kateg", SqlDialect.PostgreSql, "\"Kateg\" = 'A'")]
+    [InlineData("Kateg", SqlDialect.SqlServer, "Kateg = 'A'")]
+    [InlineData("Kat eg", SqlDialect.SqlServer, "[Kat eg] = 'A'")]
+    [InlineData("Kat\"eg", SqlDialect.SQLite, "\"Kat\"\"eg\" = 'A'")]
+    public void InList_FieldName_QuotedWhereTheDialectNeedsIt(string name, SqlDialect dialect, string expected)
+    {
+        var restriction = QueryRestrictionBuilder.InList(new Field(name, FieldType.String), ["A"], dialect);
+
+        Assert.Equal(expected, restriction.WhereClause);
+    }
+
+    [Fact]
+    public void InListAndRanges_NotPlainFieldNameWithUnknownDialect_NoRestriction()
+    {
+        Assert.True(QueryRestrictionBuilder.InList(new Field("Kat eg", FieldType.String), ["A"]).IsAllFeatures);
+        Assert.True(QueryRestrictionBuilder.Ranges(new Field("1wert", FieldType.Double), [(0, 1)]).IsAllFeatures);
+    }
+
+    #endregion
 }

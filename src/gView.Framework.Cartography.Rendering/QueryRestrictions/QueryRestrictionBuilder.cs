@@ -43,8 +43,13 @@ namespace gView.Framework.Cartography.Rendering.QueryRestrictions
         /// "field IN ('a','b')" for text, "field IN (1,2)" for integer fields. Null if a value
         /// can't be written for the field type (eg. "x" for an integer field): <see cref="QueryRestriction.AllFeatures"/>.
         /// </summary>
-        public static QueryRestriction InList(IField field, IEnumerable<string> values)
+        public static QueryRestriction InList(IField field, IEnumerable<string> values, SqlDialect dialect = SqlDialect.Unknown)
         {
+            if (Column(field.name, dialect) is not { } column)
+            {
+                return QueryRestriction.AllFeatures;
+            }
+
             var literals = new List<string>();
 
             foreach (var value in values.Distinct())
@@ -67,24 +72,53 @@ namespace gView.Framework.Cartography.Rendering.QueryRestrictions
             return literals.Count switch
             {
                 0 => QueryRestriction.NoFeatures,
-                1 => QueryRestriction.Where($"{field.name} = {literals[0]}"),
-                _ => QueryRestriction.Where($"{field.name} IN ({String.Join(",", literals)})")
+                1 => QueryRestriction.Where($"{column} = {literals[0]}"),
+                _ => QueryRestriction.Where($"{column} IN ({String.Join(",", literals)})")
             };
         }
 
         /// <summary>
         /// "(field >= min AND field <= max) OR ..." (both ends included, like the Quantity renderer draws).
         /// </summary>
-        public static QueryRestriction Ranges(IField field, IEnumerable<(double min, double max)> ranges)
+        public static QueryRestriction Ranges(IField field, IEnumerable<(double min, double max)> ranges, SqlDialect dialect = SqlDialect.Unknown)
         {
+            if (Column(field.name, dialect) is not { } column)
+            {
+                return QueryRestriction.AllFeatures;
+            }
+
             var parts = ranges
-                .Select(r => $"({field.name} >= {Number(r.min)} AND {field.name} <= {Number(r.max)})")
+                .Select(r => $"({column} >= {Number(r.min)} AND {column} <= {Number(r.max)})")
                 .Distinct()
                 .ToArray();
 
             return parts.Length == 0
                 ? QueryRestriction.NoFeatures
                 : QueryRestriction.Where(String.Join(" OR ", parts));
+        }
+
+        /// <summary>
+        /// The field as written in the where clause: a plain name (letters, digits, _) as it is, except a mixed/upper case
+        /// name on PostgreSQL (unquoted names are folded to lower case there); other names quoted in the dialect.
+        /// Null if the name can't be written safely (unknown dialect): no restriction, the layer draws as without it.
+        /// </summary>
+        internal static string? Column(string name, SqlDialect dialect)
+        {
+            bool plain = name.Length > 0
+                         && (Char.IsAsciiLetter(name[0]) || name[0] == '_')
+                         && name.All(c => Char.IsAsciiLetterOrDigit(c) || c == '_');
+
+            if (plain && !(dialect == SqlDialect.PostgreSql && name != name.ToLowerInvariant()))
+            {
+                return name;
+            }
+
+            return dialect switch
+            {
+                SqlDialect.SqlServer => "[" + name.Replace("]", "]]") + "]",
+                SqlDialect.PostgreSql or SqlDialect.SQLite => "\"" + name.Replace("\"", "\"\"") + "\"",
+                _ => null
+            };
         }
 
         private static string Number(double value)

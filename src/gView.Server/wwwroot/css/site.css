@@ -269,6 +269,7 @@ table.service-capabilities { width: 100%; border-collapse: collapse; background:
 .hub-public { background: var(--success-soft); color: var(--success); }
 .hub-secured { background: var(--warn-soft); color: var(--warn); }
 .hub-meta { color: var(--muted); font-size: 13px; display: flex; gap: 18px; flex-wrap: wrap; }
+.hub-description { margin: 10px 0 0; white-space: pre-line; overflow-wrap: anywhere; max-width: 80ch; }
 .hub-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 14px; }
 .hub-actions .btn, .hub-actions button { display: inline-flex; align-items: center; gap: 6px; }
 .hub-actions .ico { width: 15px; height: 15px; }

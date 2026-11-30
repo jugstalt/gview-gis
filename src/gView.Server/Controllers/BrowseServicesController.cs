@@ -587,11 +587,13 @@ public class BrowseServicesController : BaseController
 
         int? layerCount = null;
         int epsg = 0;
+        string description = null;
         try
         {
             using var serviceMap = await _mapServerService.Instance.GetServiceMapAsync(mapService);
             layerCount = serviceMap?.MapElements?.Count();
             epsg = serviceMap?.Display?.SpatialReference?.EpsgCode ?? 0;
+            description = serviceMap?.GetLayerDescription(gView.Framework.Cartography.Map.MapDescriptionId);
         }
         catch { }  // the page works without
 
@@ -608,6 +610,7 @@ public class BrowseServicesController : BaseController
             IsPublic = await mapService.HasAnyAccess(new Identity(String.Empty)),
             LayerCount = layerCount,
             Epsg = epsg,
+            Description = String.IsNullOrWhiteSpace(description) ? null : description.Trim(),
             RunningSinceUtc = mapService.RunningSinceUtc,
             IsPublisher = isFromAdminNetwork && (authToken.AuthType == AuthToken.AuthTypes.Manage || await mapService.HasPublishAccess(identity)),
             CanManage = isFromAdminNetwork && authToken.IsManageUser,

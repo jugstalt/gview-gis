@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## 9.26.4802
 
+## Changed
+
+- WFS: the request log names the GetFeature type names, the kind of filter (the BBOX itself, `filter`,
+  `resourceId=n` or the stored query) and the number of features written (`hits=` for `resultType=hits`).
+- Server UI: the service page shows the description of the service map (map settings in Carto) below the header,
+  if the map has one.
+
 ## Fixed
 
 - WFS: `Transaction`, `LockFeature`, `GetFeatureWithLock` and `GetGmlObject` were answered with the stored query
@@ -18,6 +25,13 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   an edit session a request may now hold only one step (adds, updates or one delete), otherwise it is rejected.
 - GeoJson Services `.../identify`: with `layerOption=all` the `layers` ids were ignored and every layer was queried.
   The ids (also `+id`/`-id`) now pick the layers like GetMap, all layers regardless of visibility stay the default.
+- GeoJson Services `.../find`: names in `searchFields` that are no text field of the searched layers were silently
+  dropped; they are now a 400 like unknown `outFields`/`orderBy`.
+- Renderers "query only features of these classes" (Value Map, Quantity): the value field was written unquoted into
+  the where clause, so a mixed case name on PostgreSQL/PostGIS (folded to lower case) or a name with blanks or other
+  characters made the where clause invalid and the layer drew nothing. The field is now quoted for the SQL dialect of
+  the source (PostgreSQL/SQLite `"…"`, SQL Server `[…]`); without a known dialect such a name gets no restriction
+  (the layer draws as without the option); tests.
 - Carto: private copies of symbols and renderers were never released (`Release()`): the originals of the symbol
   scale bar (group renderer list and quick symbol editor) after Apply, after pasting a renderer or when the bar was
   closed without Apply/Cancel, the revert copy of the group renderer item editor, and the previous renderer of the

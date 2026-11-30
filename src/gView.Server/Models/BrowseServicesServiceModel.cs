@@ -33,5 +33,8 @@ namespace gView.Server.Models
 
         /// <summary>EPSG code of the service map (display), 0 if unknown</summary>
         public int Epsg { get; set; }
+
+        /// <summary>The description of the service map (map settings), null if there is none</summary>
+        public string Description { get; set; }
     }
 }

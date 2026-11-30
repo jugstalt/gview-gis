@@ -55,6 +55,7 @@ namespace gView.Interoperability.OGC
             {
                 var parameters = WfsRequestParameters.Parse(serviceRequest.Request);
                 string operation = parameters.Request;
+                string? logDetail = null;  // GetFeature: type names, filter, count
 
                 if (operation.Equals("GetCapabilities", StringComparison.OrdinalIgnoreCase))
                 {
@@ -76,7 +77,7 @@ namespace gView.Interoperability.OGC
                             await DescribeFeatureType(context, parameters, version);
                             break;
                         case "getfeature":
-                            await GetFeature(context, parameters, version);
+                            logDetail = await GetFeature(context, parameters, version);
                             break;
                         case "liststoredqueries":
                             await ListStoredQueries(context);
@@ -93,7 +94,7 @@ namespace gView.Interoperability.OGC
                 }
 
                 await _mapServer.LogAsync(context, "Service:" + serviceRequest.Service, loggingMethod.request,
-                    $"WFS {version.VersionString} {operation} ({stopwatch.ElapsedMilliseconds} ms)");
+                    $"WFS {version.VersionString} {operation}{(logDetail is null ? "" : " " + logDetail)} ({stopwatch.ElapsedMilliseconds} ms)");
             }
             catch (WfsException ex)
             {
@@ -156,7 +157,8 @@ namespace gView.Interoperability.OGC
             context.ServiceRequest.ResponseContentType = WfsVersions.ContentType(format);
         }
 
-        async private Task GetFeature(IServiceRequestContext context, WfsRequestParameters parameters, WfsVersion version)
+        /// <returns>the summary for the request log: type names, filter, count</returns>
+        async private Task<string> GetFeature(IServiceRequestContext context, WfsRequestParameters parameters, WfsVersion version)
         {
             using var map = await CreateServiceMap(context);
             var featureTypes = new WfsFeatureTypes(map);
@@ -164,7 +166,7 @@ namespace gView.Interoperability.OGC
             if (version == WfsVersion.V200 && parameters.StoredQueryId is not null)
             {
                 await GetFeatureById(context, map, featureTypes, parameters);
-                return;
+                return GetFeatureLogSummary(parameters, [], 1, hitsOnly: false);
             }
 
             string typeNamesLocator = version == WfsVersion.V200 ? "typeNames" : "typeName";
@@ -220,11 +222,17 @@ namespace gView.Interoperability.OGC
                 ? PageUrl(context.ServiceRequest, parameters, Math.Max(0, parameters.StartIndex - count), count)
                 : null;
 
+            string logSummary = GetFeatureLogSummary(
+                parameters,
+                collections.Select(WfsFeatureTypes.QualifiedName),
+                hitsOnly ? result.NumberMatched : result.FeatureSets.Sum(s => s.Features.Count),
+                hitsOnly);
+
             if (geoJson)
             {
                 context.ServiceRequest.Response = WfsGeoJsonWriter.Write(result, hitsOnly, outCrs, DateTime.UtcNow, next, previous);
                 context.ServiceRequest.ResponseContentType = WfsGeoJsonWriter.ContentType;
-                return;
+                return logSummary;
             }
 
             var writer = new WfsFeatureWriter(version, format, outCrs?.Name, version.SwapAxes(outCrs, query.OutSpatialReference));
@@ -236,6 +244,29 @@ namespace gView.Interoperability.OGC
                 next,
                 previous);
             context.ServiceRequest.ResponseContentType = WfsVersions.ContentType(format);
+
+            return logSummary;
+        }
+
+        /// <summary>
+        /// The GetFeature summary of the request log: type names, the kind of filter (the BBOX itself, not the FILTER
+        /// XML: it can be long) and the number of features written (hits: matched)
+        /// </summary>
+        internal static string GetFeatureLogSummary(WfsRequestParameters parameters, IEnumerable<string> typeNames, int? count, bool hitsOnly)
+        {
+            var names = typeNames.ToArray();
+            string types = names.Length > 0 ? String.Join(",", names) : String.Join(",", parameters.TypeNames);
+
+            string filter = parameters switch
+            {
+                { StoredQueryId: { } storedQuery } => $"storedQuery={storedQuery}",
+                { BBox: { } bbox } => $"bbox={bbox}",
+                { ResourceIds.Count: > 0 } => $"resourceId={parameters.ResourceIds.Count}",
+                { Filter: not null } => "filter",
+                _ => "no filter"
+            };
+
+            return $"[{types}] {filter}, {(hitsOnly ? "hits" : "features")}={count?.ToString() ?? "?"}";
         }
 
         /// <summary>
