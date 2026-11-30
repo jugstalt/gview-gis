@@ -267,3 +267,5 @@ __pycache__/
 _config/gview-web.config
 /src/Blazor/gView.Web/_config/gview-web.config
 /src/gView.Server/_config/mapserver.json
+/src/Blazor/gView.WebApps/misc/mapcontrol/tiles/e_ortsplan.json
+/src/Blazor/gView.WebApps/misc/mapcontrol/crs/stmk_m34.json
