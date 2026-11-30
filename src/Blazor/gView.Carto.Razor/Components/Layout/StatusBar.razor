@@ -1,9 +1,12 @@
 ﻿@using System.Collections.Concurrent;
+@using gView.Blazor.Core.Extensions
+@using gView.Blazor.Core.Services
 
 @inject CartoEventBusService EventBus
 @inject ICartoApplicationScopeService Scope
 @inject ICartoDocumentService CartoDocument
 @inject GeoTransformerService GeoTransformation
+@inject MapControlBackgroundTilesService BackgroundTiles
 
 @implements IDisposable
 @inherits BaseHandler
@@ -38,27 +41,7 @@
     @* Tile Scales *@
     @if (CartoDocument.CurrentMap is Map tileMap && tileMap.TileScales.Length > 0)
     {
-        var currentLevel = MapTileScales.CurrentLevel(tileMap.TileScales, _scaleDominator);
-
-        <MudMenu Dense="true"
-                 AnchorOrigin="Origin.TopLeft"
-                 TransformOrigin="Origin.BottomLeft"
-                 Style="height:100%">
-            <ActivatorContent>
-                <span class="gv-status-item clickable" title="Tile scale level of the current map scale - click to zoom to a tile scale">
-                    @(currentLevel.HasValue ? $"Tile 1:{currentLevel.Value.ToString("n0")}" : "Tile")
-                    <MudIcon Icon="@Icons.Material.Filled.ArrowDropUp" Size="MudBlazor.Size.Small" />
-                </span>
-            </ActivatorContent>
-            <ChildContent>
-                @foreach (var tileScale in tileMap.TileScales)
-                {
-                    <MudMenuItem OnClick="() => SetMapScaleAsync(tileScale)">
-                        @(currentLevel == tileScale ? "● " : "")1:@tileScale.ToString("n0")
-                    </MudMenuItem>
-                }
-            </ChildContent>
-        </MudMenu>
+        <TileScaleMenu CurrentLevel="MapTileScales.CurrentLevel(tileMap.TileScales, _scaleDominator)" />
 
         <span class="gv-status-item clickable"
               style="@(tileMap.SnapToTileScales ? "color:var(--gv-accent)" : "")"
@@ -68,6 +51,15 @@
             Snap
         </span>
     }
+
+    @* Background map opacity *@
+    <span class="gv-status-item" title="Opacity of the background map (this session)">
+        <MudIcon Icon="@Icons.Material.Outlined.Layers" Size="MudBlazor.Size.Small" />
+        <input type="range" class="gv-status-range" min="0" max="100" step="5"
+               value="@_backgroundOpacityPercent"
+               @oninput="OnBackgroundOpacityInput" />
+        <span style="min-width:3.2em;text-align:right">@_backgroundOpacityPercent %</span>
+    </span>
 </div>
 
 @code {
@@ -82,9 +74,13 @@
     private IPoint? _cursorPoint;
     //private string _cursorNumberFormat = NumberFormatProjected;
 
+    private int _backgroundOpacityPercent = 100;
+
     protected override void OnInitialized()
     {
         base.OnInitialized();
+
+        _backgroundOpacityPercent = (int)Math.Round(BackgroundTiles.GetDefaultOrAny().InitialOpacity() * 100);
 
         EventBus.OnStartRenderMapAsync += HandleStartRenderMap;
         EventBus.OnFinishedRenderMapAsync += HandleFinishedRenderMap;
@@ -109,11 +105,17 @@
         }
     });
 
-    private Task SetMapScaleAsync(double mapScale) => HandleAsync(async () =>
-    {
-        CartoDocument.CurrentMap.Display.MapScale = mapScale;
+    // the map control computes the zoom from the scale (nearest level of a background with fixed resolutions)
+    private Task SetMapScaleAsync(double mapScale) => HandleAsync(()
+        => EventBus.FireMapZoomToScaleAsync(mapScale));
 
-        await EventBus.FireMapZoomToAsync(CartoDocument.CurrentMap.Display.Envelope);
+    private Task OnBackgroundOpacityInput(ChangeEventArgs e) => HandleAsync(async () =>
+    {
+        if (int.TryParse(e.Value?.ToString(), out var percent))
+        {
+            _backgroundOpacityPercent = Math.Clamp(percent, 0, 100);
+            await EventBus.FireBackgroundOpacityChangedAsync(_backgroundOpacityPercent / 100.0);
+        }
     });
 
     private Task ToggleSnapToTileScales(Map map) => HandleAsync(async () =>

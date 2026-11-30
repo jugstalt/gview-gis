@@ -1,0 +1,49 @@
+@* The tile scale level of the status bar with a menu to zoom to a tile scale. A component of its own: the
+   status bar renders on every mouse move (coordinates), an open menu re-rendered that often was repositioned
+   and shrank step by step. This one only renders when its parameters change. *@
+
+@inject CartoEventBusService EventBus
+@inject ICartoDocumentService CartoDocument
+
+@inherits BaseHandler
+
+@if (CartoDocument.CurrentMap is Map tileMap && tileMap.TileScales.Length > 0)
+{
+    <MudMenu Dense="true"
+             AnchorOrigin="Origin.TopLeft"
+             TransformOrigin="Origin.BottomLeft"
+             MaxHeight="420"
+             Style="height:100%"
+             @ref="_menu">
+        <ActivatorContent>
+            @* MudBlazor 9: a custom activator opens the menu itself (like the collapsed ribbon menus) *@
+            <span class="gv-status-item clickable" title="Tile scale level of the current map scale - click to zoom to a tile scale"
+                  @onclick="OpenMenuAsync" @onclick:stopPropagation="true">
+                @(CurrentLevel.HasValue ? $"Tile 1:{CurrentLevel.Value.ToString("n0")}" : "Tile")
+                <MudIcon Icon="@Icons.Material.Filled.ArrowDropUp" Size="MudBlazor.Size.Small" />
+            </span>
+        </ActivatorContent>
+        <ChildContent>
+            @foreach (var tileScale in tileMap.TileScales)
+            {
+                <MudMenuItem OnClick="() => SetMapScaleAsync(tileScale)">
+                    @(CurrentLevel == tileScale ? "● " : "")1:@tileScale.ToString("n0")
+                </MudMenuItem>
+            }
+        </ChildContent>
+    </MudMenu>
+}
+
+@code {
+    /// <summary>The tile scale of the current map scale, null: none (a primitive, so mouse moves don't render this)</summary>
+    [Parameter] public double? CurrentLevel { get; set; }
+
+    private MudMenu? _menu;
+
+    private Task OpenMenuAsync(MouseEventArgs e)
+        => _menu?.OpenMenuAsync(e) ?? Task.CompletedTask;
+
+    // the map control computes the zoom from the scale (nearest level of a background with fixed resolutions)
+    private Task SetMapScaleAsync(double mapScale) => HandleAsync(()
+        => EventBus.FireMapZoomToScaleAsync(mapScale));
+}

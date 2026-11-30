@@ -28,7 +28,8 @@ public class MapTileScalesTests
     [InlineData(1414.0, 1000.0, 2500.0)]      // zoomed out from 1:1000 → next level out
     [InlineData(1768.0, 2500.0, 1000.0)]      // zoomed in from 1:2500 → next level in
     [InlineData(3000.0, null, 5000.0)]      // no previous scale (scale set, first view) → next level out
-    [InlineData(3000.0, 3000.0, 5000.0)]      // pan / scale unchanged → next level out
+    [InlineData(3000.0, 3000.0, null)]      // pan / scale unchanged → no snap
+    [InlineData(1732.0, 1740.0, null)]      // pan at a scale the background can't leave (fixed zoom levels) → no snap
     [InlineData(1005.0, 2500.0, null)]      // already a tile scale (within 1 %)
     [InlineData(9000.0, 5000.0, null)]      // zoomed out beyond the outermost level → free
     [InlineData(500.0, 1000.0, null)]       // zoomed in beyond the innermost level → free

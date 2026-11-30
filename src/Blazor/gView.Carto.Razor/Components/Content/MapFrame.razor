@@ -33,6 +33,10 @@
     private double? _previousScale = null;
     private bool _snapPending = false;
 
+    private gView.Razor.Leaflet.Models.Layers.TileLayer? _backgroundTileLayer;
+    private double? _backgroundOpacity;  // set in the status bar, null: as configured
+    private double? _viewScale;          // the map scale of the current view (last view reset)
+
     protected override Task OnInitializedAsync() => HandleAsync(async () =>
     {
         await base.OnInitializedAsync();
@@ -42,6 +46,8 @@
         EventBus.OnMapSettingsChangedAsync += HandleMapSettingsChanged;
         EventBus.OnMapZoomToAsync += HandleMapZoomToAsync;
         EventBus.OnHighlightFeaturesAsync += HandleHighlightFeaturesAsync;
+        EventBus.OnBackgroundOpacityChangedAsync += HandleBackgroundOpacityChangedAsync;
+        EventBus.OnMapZoomToScaleAsync += HandleMapZoomToScaleAsync;
 
         MapRenderer.OnRefreshMapImage += HandleRefreshMapImage;
         MapRenderer.OnStartRenderMap += HandleStartRenderMap;
@@ -132,6 +138,16 @@
         }
     });
 
+    private Task HandleBackgroundOpacityChangedAsync(double opacity) => HandleAsync(async () =>
+    {
+        _backgroundOpacity = Math.Clamp(opacity, 0, 1);
+
+        if (_mapControl is not null && _backgroundTileLayer is not null)
+        {
+            await _mapControl.SetLayerOpacity(_backgroundTileLayer, _backgroundOpacity.Value);
+        }
+    });
+
     #endregion
 
     #region MapControl Event Handlers
@@ -140,11 +156,11 @@
     {
         var tiles = BackgroundTiles.GetDefaultOrAny();
 
-        await _mapControl!.AddLayer(new gView.Razor.Leaflet.Models.Layers.TileLayer()
+        await _mapControl!.AddLayer(_backgroundTileLayer = new gView.Razor.Leaflet.Models.Layers.TileLayer()
         {
             UrlTemplate = tiles.UrlTemplate,
             Attribution = tiles.Attribution,
-            Opacity = Math.Max(tiles.Opacity, 0.1),
+            Opacity = _backgroundOpacity ?? tiles.InitialOpacity(),  // a new map control keeps the opacity of the status bar
             MinimumZoom = tiles.MinZoom,
             MaximumZoom = tiles.MaxZoom > 0
                 ? tiles.MaxZoom
@@ -178,7 +194,7 @@
             return;
         }
 
-        IEnvelope? snapToEnvelope = null;
+        double? snapToScale = null;
 
         using (var mutex = await FuzzyMutexAsync.LockAsync(_mapControl.Id))
         {
@@ -236,36 +252,64 @@
                             AppScope.Document?.Map?.Display?.DatumTransformations
                         ).Envelope;
                 MapRenderer.SetBoundsAndSize(mapBounds, size.Width, size.Height);
+                _viewScale = MapRenderer.ViewScale;  // as drawn and shown (CRS of the map control)
 
-                snapToEnvelope = SnapToTileScale();
-                if (snapToEnvelope is null)
+                snapToScale = SnapToTileScale();
+                if (snapToScale is null)
                 {
                     await MapRenderer.Rerender();
                 }
             }
         }
 
-        if (snapToEnvelope is not null)
+        if (snapToScale is not null)
         {
             // outside the mutex: the zoom triggers this handler again,
             // that call must not be skipped as blocked
-            await HandleMapZoomToAsync(snapToEnvelope);
+            if (!await ZoomToScaleAsync(snapToScale.Value))
+            {
+                // the zoom stays (e.g. the nearest level of the background): no handler call follows
+                _snapPending = false;
+                await MapRenderer.Rerender();
+            }
         }
     }
 
     /// <summary>
-    /// Map Tile Scales with "snap": returns the envelope of the next tile scale
-    /// (direction of the zoom), null if the map is already at a tile scale or
-    /// snapping is off. The zoom caused by a snap is never snapped again.
+    /// Zooms to a map scale, the center stays. The zoom is computed from the scale of the current view (not by fitting
+    /// an envelope, that missed the scale with a background CRS of fixed resolutions); with such a background the
+    /// nearest of its levels. False if the zoom did not change.
     /// </summary>
-    private IEnvelope? SnapToTileScale()
+    private async Task<bool> ZoomToScaleAsync(double mapScale)
+    {
+        if (_mapControl is null || mapScale <= 0 || _viewScale is not > 0)
+        {
+            return false;
+        }
+
+        return await _mapControl.ZoomByScaleFactor(_viewScale.Value / mapScale, roundToLevel: true);
+    }
+
+    private Task HandleMapZoomToScaleAsync(double mapScale) => HandleAsync(async () =>
+    {
+        await ZoomToScaleAsync(mapScale);
+    });
+
+    /// <summary>
+    /// Map Tile Scales with "snap": returns the next tile scale (direction of the zoom),
+    /// null if the map is already at a tile scale or snapping is off.
+    /// The zoom caused by a snap is never snapped again.
+    /// </summary>
+    private double? SnapToTileScale()
     {
         if (AppScope.Document?.Map is not Map map || map.Display is null)
         {
             return null;
         }
 
-        double currentScale = map.Display.MapScale;
+        // the scale as drawn and shown in the status bar (CRS of the map control), not the one of the map's own
+        // display: with another map CRS (e.g. Web Mercator over a GK background) that one is off by the projection
+        double currentScale = _viewScale is > 0 ? _viewScale.Value : map.Display.MapScale;
         double? previousScale = _previousScale;
         _previousScale = currentScale;
 
@@ -286,14 +330,10 @@
             return null;
         }
 
-        map.Display.MapScale = snapScale.Value;
         _previousScale = snapScale.Value;
         _snapPending = true;
 
-        return new Envelope(map.Display.Envelope)
-        {
-            Srs = map.Display.SpatialReference?.EpsgCode ?? 0
-        };
+        return snapScale.Value;
     }
 
     private Task HandleMapViewResetStarted(object sender, Event e)
@@ -425,6 +465,8 @@
         EventBus.OnMapSettingsChangedAsync -= HandleMapSettingsChanged;
         EventBus.OnMapZoomToAsync -= HandleMapZoomToAsync;
         EventBus.OnHighlightFeaturesAsync -= HandleHighlightFeaturesAsync;
+        EventBus.OnBackgroundOpacityChangedAsync -= HandleBackgroundOpacityChangedAsync;
+        EventBus.OnMapZoomToScaleAsync -= HandleMapZoomToScaleAsync;
 
         MapRenderer.OnRefreshMapImage -= HandleRefreshMapImage;
         MapRenderer.OnStartRenderMap -= HandleStartRenderMap;

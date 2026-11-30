@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## Added
 
+- Carto status bar: a slider for the opacity of the background map (0–100 %, for the session; it starts with the
+  configured opacity and is kept when another map is opened).
 - GeoJson Services query (GET): `parameters` with the values of the `@name` placeholders of `where`, as on POST
   (JSON object, e.g. `where=NAME=@name&parameters={"name":"Wien"}`); the values are written as SQL literals (quotes
   doubled, booleans 1/0, null). `where` stays a SQL where clause next to the CQL2 `filter` (not an alias of it);
@@ -28,6 +30,22 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## Fixed
 
+- Carto status bar: the tile scale menu (the triangle next to "Tile 1:…") did not open; with MudBlazor 9 the custom
+  activator opens it itself now. An open menu also shrank with every mouse move over the map (the status bar renders
+  for the coordinates and repositioned it); the menu is a component of its own (`TileScaleMenu`) that only renders
+  when the tile level changes, with a fixed maximum height.
+- Carto snap to tile scales: moving the map snapped it to another tile scale. A background map with fixed zoom levels
+  (e.g. GK-M34) can't reach every tile scale exactly (1:1 000 became 1:1 732), so the next pan saw "no tile scale" and
+  jumped to 1:2 500, also again on that level. Snapping now only follows a zoom: a scale that did not change (within
+  1 %) is a pan and is never snapped (`MapTileScales.SnapScale`); tests.
+- Carto zoom to a scale (tile scale menu, snap, scale dialog, switching snap on): the map landed beside the scale
+  (1:5 000 → 1:3 480, 1:1 000 → 1:696 with a GK-M34 background), because the zoom fitted an envelope into the
+  background CRS. The zoom is now computed from the scale of the current view (`LMap.ZoomByScaleFactor`, the center
+  stays); with a background of fixed resolutions the nearest of its levels is taken, so tile scales that are levels
+  of the background are hit exactly. Snapping and this zoom also used the scale of the map's own display, which with
+  another map CRS (a Web Mercator map over the GK-M34 background) is off by the projection (1:25 000 read as about
+  1:36 700, so zooming out snapped one level too far); they now use the scale as it is drawn and shown in the status
+  bar (`MapRenderService.ViewScale`, in the CRS of the map control).
 - WMS 1.1.1: GetCapabilities was sent as `text/plain`; it is now `application/vnd.ogc.wms_xml` (`/ogc` and
   GeoServices `.../MapServer/WMSServer`).
 - WFS: `Transaction`, `LockFeature`, `GetFeatureWithLock` and `GetGmlObject` were answered with the stored query

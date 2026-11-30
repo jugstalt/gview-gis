@@ -340,6 +340,32 @@ window.gViewLeafletInterops = {
         const imgLayer = L.imageOverlay(image.url, bounds, layerOptions);
         gViewLeaflet.addLayer(mapId, imgLayer, image.id);
     },
+    // zooms (center stays) so the map scale becomes currentScale / factor: the zoom is derived from the CRS
+    // (crs.scale is proportional to pixels per map unit), not from fitting bounds. With a CRS of fixed
+    // resolutions (Proj4) and roundToLevel the nearest level is taken, so the tiles are not resampled.
+    zoomByScaleFactor: function (mapId, factor, roundToLevel) {
+        const map = gViewLeaflet.maps[mapId];
+        if (!map || !(factor > 0)) {
+            return false;
+        }
+        const crs = map.options.crs;
+        let zoom = crs.zoom(crs.scale(map.getZoom()) * factor);
+        if (roundToLevel && crs.options && crs.options.resolutions) {
+            zoom = Math.round(zoom);
+        }
+        zoom = Math.max(map.getMinZoom(), Math.min(map.getMaxZoom(), zoom));
+        if (Math.abs(zoom - map.getZoom()) < 1e-6) {
+            return false;  // no zoom, no zoomend event
+        }
+        map.setZoom(zoom);
+        return true;
+    },
+    setLayerOpacity: function (mapId, layerId, opacity) {
+        const layer = gViewLeaflet.layers[mapId]?.find(l => l.id === layerId);
+        if (layer && layer.setOpacity) {
+            layer.setOpacity(opacity);
+        }
+    },
     removeLayer: function (mapId, layerId) {
         const remainingLayers = gViewLeaflet.layers[mapId].filter((layer) => layer.id !== layerId);
         const layersToBeRemoved = gViewLeaflet.layers[mapId].filter((layer) => layer.id === layerId);

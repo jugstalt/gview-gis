@@ -68,6 +68,12 @@ public class LeafletInteropService : IDisposable
     internal ValueTask Refresh(string mapId) =>
         _jsRuntime.InvokeVoidAsync($"{_gViewLeaflet}.refresh", mapId);
 
+    internal ValueTask<bool> ZoomByScaleFactor(string mapId, double factor, bool roundToLevel)
+        => _jsRuntime.InvokeAsync<bool>($"{_gViewLeaflet}.zoomByScaleFactor", mapId, factor, roundToLevel);
+
+    internal ValueTask SetLayerOpacity(string mapId, string layerId, double opacity)
+        => _jsRuntime.InvokeVoidAsync($"{_gViewLeaflet}.setLayerOpacity", mapId, layerId, opacity);
+
     internal ValueTask UpdateImageLayer(string mapId, string layerId, string url, LatLng? southWest, LatLng? northEast, Size? imageSize)
         => _jsRuntime.InvokeVoidAsync($"{_gViewLeaflet}.updateImageLayer", mapId, layerId, url, southWest, northEast, imageSize);
 

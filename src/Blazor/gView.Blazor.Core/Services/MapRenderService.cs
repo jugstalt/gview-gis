@@ -105,6 +105,37 @@ public class MapRenderService : IDisposable
         {
             _map.Display.ZoomTo(_geoTransformer.Transform(bounds, _mapControlSRef, _map.SpatialReference, _map.Display?.DatumTransformations)?.Envelope);
         }
+
+        ViewScale = CalcViewScale(bounds, imageWidth, imageHeight);
+    }
+
+    /// <summary>
+    /// The map scale of the current view as the renderer draws it (and the status bar shows it): in the CRS of the
+    /// map control. It differs from the scale of the map's own display when the map has another CRS (e.g. a map in Web
+    /// Mercator over a GK background), so zooming to a scale and snapping use this one. 0: not known yet.
+    /// </summary>
+    public double ViewScale { get; private set; }
+
+    private double CalcViewScale(IEnvelope bounds, int imageWidth, int imageHeight)
+    {
+        if (_map is null || _mapControlSRef is null || imageWidth <= 0 || imageHeight <= 0)
+        {
+            return 0;
+        }
+
+        // same settings as the renderer (MapRendererInstance + BeginRender): units, scale behavior, dpi, then the bounds
+        var display = new Display(_map)
+        {
+            MapUnits = _map.MapUnits,
+            WebMercatorScaleBehavior = _map.Display.WebMercatorScaleBehavior,
+            ImageWidth = imageWidth,
+            ImageHeight = imageHeight,
+            Dpi = _map.Display.Dpi
+        };
+        display.SpatialReference = _mapControlSRef;
+        display.ZoomTo(bounds);
+
+        return display.MapScale;
     }
 
     #region Properties

@@ -177,6 +177,7 @@ html, body {
         .gv-statusbar .gv-status-item.grow { flex: 1 1 auto; border-right: 0; }
         .gv-statusbar .gv-status-item.clickable { cursor: pointer; }
         .gv-statusbar .gv-status-item.clickable:hover { color: var(--gv-accent); background: var(--gv-accent-hover); }
+        .gv-statusbar .gv-status-range { width: 90px; height: 12px; margin: 0; accent-color: var(--gv-accent); cursor: pointer; }
 
     .gv-statusbar .gv-status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--gv-success); flex: none; }
     .gv-statusbar .gv-status-dot.busy { background: var(--gv-accent); animation: gv-pulse 1s ease-in-out infinite; }

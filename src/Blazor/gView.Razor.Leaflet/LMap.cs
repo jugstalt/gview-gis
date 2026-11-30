@@ -108,6 +108,18 @@ public class LMap
 
     public async Task Refresh() => await _leafletJs.Refresh(Id);
 
+    /// <summary>
+    /// Zooms (the center stays) so the scale becomes current scale / <paramref name="factor"/>, computed from the CRS
+    /// instead of fitting bounds; <paramref name="roundToLevel"/>: the nearest level of a CRS with fixed resolutions.
+    /// False if the zoom stays (then no zoom end event follows).
+    /// </summary>
+    public async Task<bool> ZoomByScaleFactor(double factor, bool roundToLevel = true)
+        => await _leafletJs.ZoomByScaleFactor(Id, factor, roundToLevel);
+
+    /// <summary>Changes the opacity (0..1) of a layer on the map, e.g. the background tiles</summary>
+    public async Task SetLayerOpacity(Layer layer, double opacity)
+        => await _leafletJs.SetLayerOpacity(Id, layer.Id, opacity);
+
     public async Task UpdateImageLayer(ImageLayer imageLayer, string url, LatLng? southWest, LatLng? northEast, Size? imageSize = null) 
         => await _leafletJs.UpdateImageLayer(Id, imageLayer.Id, url, southWest, northEast, imageSize);
 

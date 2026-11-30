@@ -84,6 +84,8 @@ namespace gView.Framework.Cartography
         /// The tile scale the map should snap to after a zoom, null: don't snap.
         /// <list type="bullet">
         /// <item>the current scale is already a tile scale (within <paramref name="tolerance"/>): null</item>
+        /// <item>the scale did not change (within <paramref name="tolerance"/>), the map was only moved: null - a
+        /// background map with fixed zoom levels may not reach a tile scale exactly, panning must not snap it away</item>
         /// <item>zoomed in (scale denominator got smaller than <paramref name="previousScale"/>): the next tile scale &lt;= current</item>
         /// <item>otherwise (zoomed out, first view, scale set): the next tile scale &gt;= current</item>
         /// <item>no tile scale in that direction (beyond the outermost levels): null, the map zooms freely</item>
@@ -100,6 +102,11 @@ namespace gView.Framework.Cartography
             if (scales.Any(s => Math.Abs(s - currentScale) <= s * tolerance))
             {
                 return null;
+            }
+
+            if (previousScale > 0 && Math.Abs(previousScale.Value - currentScale) <= previousScale.Value * tolerance)
+            {
+                return null;  // panned
             }
 
             bool zoomedIn = previousScale > 0 && currentScale < previousScale.Value * (1 - tolerance);

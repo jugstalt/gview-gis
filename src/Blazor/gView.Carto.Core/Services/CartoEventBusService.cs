@@ -44,6 +44,16 @@ public class CartoEventBusService
     public Task FireRefreshMapAsync(DrawPhase drawPhase = DrawPhase.All, int delay = 0)
         => OnRefreshMapAsync?.FireAsync(drawPhase, delay) ?? Task.CompletedTask;
 
+    /// <summary>The opacity of the background map (0..1) was changed in the status bar</summary>
+    public event Func<double, Task>? OnBackgroundOpacityChangedAsync;
+    public Task FireBackgroundOpacityChangedAsync(double opacity)
+        => OnBackgroundOpacityChangedAsync?.FireAsync(opacity) ?? Task.CompletedTask;
+
+    /// <summary>Zoom the map to a scale (the center stays), e.g. a tile scale of the status bar or the scale dialog</summary>
+    public event Func<double, Task>? OnMapZoomToScaleAsync;
+    public Task FireMapZoomToScaleAsync(double mapScale)
+        => OnMapZoomToScaleAsync?.FireAsync(mapScale) ?? Task.CompletedTask;
+
     public event Func<IEnvelope, Task>? OnMapZoomToAsync;
     public Task FireMapZoomToAsync(IEnvelope envelope)
         => OnMapZoomToAsync?.FireAsync(envelope) ?? Task.CompletedTask;
