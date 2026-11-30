@@ -113,8 +113,7 @@ public class Identify : BaseApiEndpoint
 
          #endregion
 
-         int maxRecordCount = map.MapServiceProperties?.MaxRecordCount > 0 ? map.MapServiceProperties.MaxRecordCount : 1000;
-         int limit = request.Limit is > 0 ? Math.Min(request.Limit.Value, maxRecordCount) : maxRecordCount;
+         int limit = map.ResultLimit(request.Limit);
 
          var results = new List<IdentifyResult>();
          foreach (var (layer, toc) in layers)
@@ -131,34 +130,12 @@ public class Identify : BaseApiEndpoint
              };
              filter.SetFeatureSpatialReference(outSRef, map.Display?.DatumTransformations);
 
-             var features = new List<gView.GeoJsonService.DTOs.Feature>();
-             using (var cursor = await featureClass.Search(filter) as IFeatureCursor)
-             {
-                 IFeature feature;
-                 while (cursor is not null && (feature = await cursor.NextFeature()) is not null)
-                 {
-                     features.Add(feature.ToGeoJsonFeature(featureClass.IDFieldName, request.ReturnGeometry,
-                         new GeometryOptions(request.MaxAllowableOffset, request.GeometryPrecision)));
-                 }
-             }
-
-             if (features.Count == 0)
+             if (await layer.IdentifyResultAsync(toc!.Name, filter, limit, outSRef, request.ReturnGeometry,
+                     new GeometryOptions(request.MaxAllowableOffset, request.GeometryPrecision)) is not { } result)
              {
                  continue;
              }
-
-             bool exceededLimit = features.Count > limit;
-             results.Add(new IdentifyResult()
-             {
-                 LayerId = layer.ID.ToString(),
-                 LayerName = toc!.Name,
-                 FeatureCollection = new FeatureCollection()
-                 {
-                     CRS = outSRef is not null ? CoordinateReferenceSystem.CreateByName(outSRef.Name) : null,
-                     Features = exceededLimit ? features.Take(limit).ToList() : features,
-                     ExceededLimit = exceededLimit
-                 }
-             });
+             results.Add(result);
 
              if (option == "top")
              {

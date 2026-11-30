@@ -261,15 +261,10 @@ namespace gView.Framework.Cartography.LayerRenderers
                 // renderers that only draw some classes (eg. Value Map with "query only features of
                 // these classes") restrict the query - labels in the same query must agree, otherwise
                 // there is no restriction
-                var queryRestriction = QueryRestriction.ForRenderers(layer, filter.MapScale,
-                    [renderer, _useLabelRenderer ? labelRenderer : null]);
-                if (queryRestriction.IsNoFeatures)
+                if (!QueryRestriction.ForRenderers(layer, filter.MapScale, [renderer, _useLabelRenderer ? labelRenderer : null])
+                                     .ApplyTo(filter))
                 {
                     return;
-                }
-                if (queryRestriction.Kind == QueryRestrictionKind.Where)
-                {
-                    filter.WhereClause = queryRestriction.Combine(filter.WhereClause);
                 }
 
                 #endregion

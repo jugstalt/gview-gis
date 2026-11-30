@@ -12,7 +12,7 @@ using gView.Interoperability.OGC.Request.WFS;
 using System.Xml.Linq;
 using DataFeature = gView.Framework.Core.Data.Feature;
 
-namespace gView.Server.Tests;
+namespace gView.Interoperability.OGC.Tests;
 
 /// <summary>
 /// WFS 2.0.0/1.1.0/1.0.0: request parsing, type names, CRS and axis order, GML output, exception reports

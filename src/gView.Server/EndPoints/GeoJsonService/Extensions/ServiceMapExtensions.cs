@@ -14,6 +14,16 @@ static public class ServiceMapExtensions
 {
     private const bool UseTOC = true;
 
+    /// <summary>
+    /// The number of features per layer of identify/find: the requested limit, at most the MaxRecordCount of the
+    /// service (default 1000)
+    /// </summary>
+    static public int ResultLimit(this IServiceMap map, int? requestedLimit)
+    {
+        int maxRecordCount = map.MapServiceProperties?.MaxRecordCount > 0 ? map.MapServiceProperties.MaxRecordCount : 1000;
+        return requestedLimit is > 0 ? Math.Min(requestedLimit.Value, maxRecordCount) : maxRecordCount;
+    }
+
     static public List<ITableClass>? FindTableClass(this IServiceMap map, int id, out string filterQuery)
     {
         filterQuery = String.Empty;

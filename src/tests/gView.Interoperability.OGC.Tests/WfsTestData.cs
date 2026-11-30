@@ -7,7 +7,7 @@ using gView.Framework.Geometry;
 using gView.Interoperability.Extensions.Features;
 using DataFeature = gView.Framework.Core.Data.Feature;
 
-namespace gView.Server.Tests;
+namespace gView.Interoperability.OGC.Tests;
 
 /// <summary>
 /// A WFS feature type with point features in MGI / Austria GK East (EPSG:31256), the first one in

@@ -283,6 +283,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "gView.DataSources.VectorTil
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "gView.Framework.Cartography.Tests", "src\tests\gView.Framework.Cartography.Tests\gView.Framework.Cartography.Tests.csproj", "{AFBAEE27-DC0B-4A98-86CF-C518D7D5B99E}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "gView.Interoperability.OGC.Tests", "src\tests\gView.Interoperability.OGC.Tests\gView.Interoperability.OGC.Tests.csproj", "{3344BBE0-E46F-486D-B4FE-9DA26FABE296}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -1775,6 +1777,18 @@ Global
 		{AFBAEE27-DC0B-4A98-86CF-C518D7D5B99E}.Release|x64.Build.0 = Release|Any CPU
 		{AFBAEE27-DC0B-4A98-86CF-C518D7D5B99E}.Release|x86.ActiveCfg = Release|Any CPU
 		{AFBAEE27-DC0B-4A98-86CF-C518D7D5B99E}.Release|x86.Build.0 = Release|Any CPU
+		{3344BBE0-E46F-486D-B4FE-9DA26FABE296}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{3344BBE0-E46F-486D-B4FE-9DA26FABE296}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{3344BBE0-E46F-486D-B4FE-9DA26FABE296}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{3344BBE0-E46F-486D-B4FE-9DA26FABE296}.Debug|x64.Build.0 = Debug|Any CPU
+		{3344BBE0-E46F-486D-B4FE-9DA26FABE296}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{3344BBE0-E46F-486D-B4FE-9DA26FABE296}.Debug|x86.Build.0 = Debug|Any CPU
+		{3344BBE0-E46F-486D-B4FE-9DA26FABE296}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{3344BBE0-E46F-486D-B4FE-9DA26FABE296}.Release|Any CPU.Build.0 = Release|Any CPU
+		{3344BBE0-E46F-486D-B4FE-9DA26FABE296}.Release|x64.ActiveCfg = Release|Any CPU
+		{3344BBE0-E46F-486D-B4FE-9DA26FABE296}.Release|x64.Build.0 = Release|Any CPU
+		{3344BBE0-E46F-486D-B4FE-9DA26FABE296}.Release|x86.ActiveCfg = Release|Any CPU
+		{3344BBE0-E46F-486D-B4FE-9DA26FABE296}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -1916,6 +1930,7 @@ Global
 		{C363542E-E227-4F39-B5E4-D911E8A1BD88} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{779A09FD-3530-48A4-8B3A-4D7DFBA7A4D4} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{AFBAEE27-DC0B-4A98-86CF-C518D7D5B99E} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
+		{3344BBE0-E46F-486D-B4FE-9DA26FABE296} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {11C25FC0-EB32-4DE1-9CBB-CF2D68D1AA9B}

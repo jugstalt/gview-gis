@@ -8,6 +8,24 @@ namespace gView.Server.Extensions;
 
 static internal class StringExtensions
 {
+    /// <summary>Max. number of codes the test map may ask for at once</summary>
+    public const int MaxTestMapProjections = 20;
+
+#nullable enable
+    /// <summary>
+    /// "EPSG:31256,3857, epsg:4326" → distinct EPSG codes (at most <see cref="MaxTestMapProjections"/>),
+    /// invalid entries are ignored
+    /// </summary>
+    public static int[] ParseEpsgCodes(this string? codes)
+        => (codes ?? "")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(c => c.StartsWith("EPSG:", StringComparison.OrdinalIgnoreCase) ? c.Substring(5) : c)
+            .Select(c => int.TryParse(c, out int code) && code > 0 ? code : 0)
+            .Where(code => code > 0)
+            .Distinct()
+            .Take(MaxTestMapProjections)
+            .ToArray();
+#nullable restore
 
     static public bool UserNameIsUrlToken(this string username) => username.StartsWith(Globals.UrlTokenNamePrefix);
 

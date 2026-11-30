@@ -244,15 +244,10 @@ public sealed class VectorTileBuilder
         // the same features as the raster tiles: renderers that only draw some classes at this
         // scale (eg. Value Map with "query only features of these classes") restrict the query,
         // the labels of this level must agree, otherwise there is no restriction
-        var queryRestriction = QueryRestriction.ForRenderers(layer, filter.MapScale,
-            [layer.FeatureRenderer, .. labels.Select(l => (object?)l.Renderer)]);
-        if (queryRestriction.IsNoFeatures)
+        if (!QueryRestriction.ForRenderers(layer, filter.MapScale, [layer.FeatureRenderer, .. labels.Select(l => (IRenderer?)l.Renderer)])
+                             .ApplyTo(filter))
         {
             return;
-        }
-        if (queryRestriction.Kind == QueryRestrictionKind.Where)
-        {
-            filter.WhereClause = queryRestriction.Combine(filter.WhereClause);
         }
 
         using var cursor = await fClass.GetFeatures(filter);

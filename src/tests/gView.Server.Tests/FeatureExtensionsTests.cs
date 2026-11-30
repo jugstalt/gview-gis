@@ -3,6 +3,7 @@ using DataFeature = gView.Framework.Core.Data.Feature;
 using gView.Framework.Core.Data;
 using gView.Framework.Geometry;
 using gView.GeoJsonService.DTOs;
+using gView.Server.EndPoints.GeoJsonService;
 using gView.Server.EndPoints.GeoJsonService.Extensions;
 using System.Text.Json;
 

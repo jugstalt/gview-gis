@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Xml;
+using gView.Interoperability.OGC.Extensions;
 
 namespace gView.Interoperability.OGC.Request.WFS;
 
@@ -112,23 +113,23 @@ public class WfsRequestParameters
         {
             Request = Get("REQUEST") ?? throw WfsException.MissingParameterValue("request"),
             VersionString = Get("VERSION"),
-            AcceptVersions = SplitList(Get("ACCEPTVERSIONS")),
+            AcceptVersions = Get("ACCEPTVERSIONS").SplitList(),
             TypeNames = SplitTypeNames(Get("TYPENAMES", "TYPENAME")),
-            SrsName = NullIfEmpty(Get("SRSNAME")),
-            OutputFormat = NullIfEmpty(Get("OUTPUTFORMAT")),
-            ResultType = NullIfEmpty(Get("RESULTTYPE")),
+            SrsName = Get("SRSNAME").NullIfEmpty(),
+            OutputFormat = Get("OUTPUTFORMAT").NullIfEmpty(),
+            ResultType = Get("RESULTTYPE").NullIfEmpty(),
             Count = ParseCount(Get("COUNT", "MAXFEATURES"), "count"),
             StartIndex = ParseCount(Get("STARTINDEX"), "startIndex") ?? 0,
-            BBox = NullIfEmpty(Get("BBOX")),
+            BBox = Get("BBOX").NullIfEmpty(),
             SortBy = ParseKvpSortBy(Get("SORTBY")),
             PropertyNames = SplitTypeNames(Get("PROPERTYNAME")),
-            ResourceIds = SplitList(Get("RESOURCEID", "FEATUREID")),
-            StoredQueryId = NullIfEmpty(Get("STOREDQUERY_ID")),
+            ResourceIds = Get("RESOURCEID", "FEATUREID").SplitList(),
+            StoredQueryId = Get("STOREDQUERY_ID").NullIfEmpty(),
             StoredQueryParameters = kvp,
             KvpParameters = ParseQueryStringOrdered(queryString)
         };
 
-        var filter = NullIfEmpty(Get("FILTER"));
+        var filter = Get("FILTER").NullIfEmpty();
         if (filter is not null && filter.StartsWith("(") && filter.EndsWith(")") && filter.IndexOf(")(", StringComparison.Ordinal) < 0)
         {
             filter = filter.Substring(1, filter.Length - 2);  // (<Filter>...</Filter>) of a single query
@@ -172,50 +173,50 @@ public class WfsRequestParameters
         {
             IsXmlRequest = true,
             Request = root.LocalName,
-            VersionString = Attribute(root, "version")
+            VersionString = root.Attribute("version")
         };
 
         switch (root.LocalName)
         {
             case "GetCapabilities":
-                parameters.AcceptVersions = Children(root, "AcceptVersions")
-                    .SelectMany(a => Children(a, "Version"))
+                parameters.AcceptVersions = root.Children("AcceptVersions")
+                    .SelectMany(a => a.Children("Version"))
                     .Select(v => v.InnerText.Trim())
                     .ToArray();
                 break;
 
             case "DescribeStoredQueries":
                 {
-                    var ids = Children(root, "StoredQueryId").Select(i => i.InnerText.Trim()).Where(i => i.Length > 0).ToArray();
+                    var ids = root.Children("StoredQueryId").Select(i => i.InnerText.Trim()).Where(i => i.Length > 0).ToArray();
                     parameters.StoredQueryId = ids.Length > 0 ? String.Join(",", ids) : null;
                     break;
                 }
 
             case "DescribeFeatureType":
-                parameters.TypeNames = Children(root, "TypeName")
+                parameters.TypeNames = root.Children("TypeName")
                     .SelectMany(t => SplitTypeNames(t.InnerText))
                     .ToArray();
-                parameters.OutputFormat = Attribute(root, "outputFormat");
+                parameters.OutputFormat = root.Attribute("outputFormat");
                 break;
 
             case "GetFeature":
-                parameters.OutputFormat = Attribute(root, "outputFormat");
-                parameters.ResultType = Attribute(root, "resultType");
-                parameters.Count = ParseCount(Attribute(root, "count") ?? Attribute(root, "maxFeatures") ?? Attribute(root, "maxfeatures"), "count");
-                parameters.StartIndex = ParseCount(Attribute(root, "startIndex"), "startIndex") ?? 0;
+                parameters.OutputFormat = root.Attribute("outputFormat");
+                parameters.ResultType = root.Attribute("resultType");
+                parameters.Count = ParseCount(root.Attribute("count") ?? root.Attribute("maxFeatures") ?? root.Attribute("maxfeatures"), "count");
+                parameters.StartIndex = ParseCount(root.Attribute("startIndex"), "startIndex") ?? 0;
 
-                var storedQuery = Children(root, "StoredQuery").FirstOrDefault();
+                var storedQuery = root.Children("StoredQuery").FirstOrDefault();
                 if (storedQuery is not null)
                 {
-                    parameters.StoredQueryId = Attribute(storedQuery, "id");
-                    parameters.StoredQueryParameters = Children(storedQuery, "Parameter")
-                        .Where(p => Attribute(p, "name") is not null)
-                        .GroupBy(p => Attribute(p, "name")!, StringComparer.OrdinalIgnoreCase)
+                    parameters.StoredQueryId = storedQuery.Attribute("id");
+                    parameters.StoredQueryParameters = storedQuery.Children("Parameter")
+                        .Where(p => p.Attribute("name") is not null)
+                        .GroupBy(p => p.Attribute("name")!, StringComparer.OrdinalIgnoreCase)
                         .ToDictionary(g => g.Key, g => g.First().InnerText.Trim(), StringComparer.OrdinalIgnoreCase);
                     break;
                 }
 
-                var queries = Children(root, "Query").ToList();
+                var queries = root.Children("Query").ToList();
                 if (queries.Count == 0)
                 {
                     throw WfsException.MissingParameterValue("Query");
@@ -226,11 +227,11 @@ public class WfsRequestParameters
                 }
 
                 var query = queries[0];
-                parameters.TypeNames = SplitTypeNames(Attribute(query, "typeNames") ?? Attribute(query, "typeName"));
-                parameters.SrsName = Attribute(query, "srsName");
-                parameters.Filter = Children(query, "Filter").FirstOrDefault();
-                parameters.SortBy = ParseXmlSortBy(Children(query, "SortBy").FirstOrDefault());
-                parameters.PropertyNames = Children(query, "PropertyName").Select(p => p.InnerText.Trim()).Where(p => p.Length > 0).ToArray();
+                parameters.TypeNames = SplitTypeNames(query.Attribute("typeNames") ?? query.Attribute("typeName"));
+                parameters.SrsName = query.Attribute("srsName");
+                parameters.Filter = query.Children("Filter").FirstOrDefault();
+                parameters.SortBy = ParseXmlSortBy(query.Children("SortBy").FirstOrDefault());
+                parameters.PropertyNames = query.Children("PropertyName").Select(p => p.InnerText.Trim()).Where(p => p.Length > 0).ToArray();
                 break;
         }
 
@@ -271,8 +272,8 @@ public class WfsRequestParameters
             }
 
             int pos = part.IndexOf('=');
-            string name = UrlDecode(pos < 0 ? part : part.Substring(0, pos)).Trim();
-            string value = pos < 0 ? "" : UrlDecode(part.Substring(pos + 1)).Trim();
+            string name = (pos < 0 ? part : part.Substring(0, pos)).UrlDecode().Trim();
+            string value = pos < 0 ? "" : part.Substring(pos + 1).UrlDecode().Trim();
 
             if (name.Length > 0 && !result.ContainsKey(name))
             {
@@ -293,10 +294,10 @@ public class WfsRequestParameters
                 continue;
             }
             int pos = part.IndexOf('=');
-            string name = UrlDecode(pos < 0 ? part : part.Substring(0, pos)).Trim();
+            string name = (pos < 0 ? part : part.Substring(0, pos)).UrlDecode().Trim();
             if (name.Length > 0)
             {
-                result.Add(new KeyValuePair<string, string>(name, pos < 0 ? "" : UrlDecode(part.Substring(pos + 1)).Trim()));
+                result.Add(new KeyValuePair<string, string>(name, pos < 0 ? "" : part.Substring(pos + 1).UrlDecode().Trim()));
             }
         }
         return result;
@@ -306,7 +307,7 @@ public class WfsRequestParameters
     /// SORTBY=NAME ASC,VALUE DESC (2.0.0) or NAME A,VALUE D (1.1.0, also NAME+A before URL decoding)
     /// </summary>
     private static (string, bool)[] ParseKvpSortBy(string? value)
-        => SplitList(value)
+        => value.SplitList()
             .Select(item =>
             {
                 var tokens = item.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
@@ -321,15 +322,15 @@ public class WfsRequestParameters
     private static (string, bool)[] ParseXmlSortBy(XmlNode? sortBy)
         => sortBy is null
             ? []
-            : Children(sortBy, "SortProperty")
+            : sortBy.Children("SortProperty")
                 .Select(sp =>
                 {
-                    var property = Children(sp, "ValueReference").Concat(Children(sp, "PropertyName")).FirstOrDefault()?.InnerText.Trim();
+                    var property = sp.Children("ValueReference").Concat(sp.Children("PropertyName")).FirstOrDefault()?.InnerText.Trim();
                     if (String.IsNullOrEmpty(property))
                     {
                         throw WfsException.InvalidParameterValue("sortBy", "SortProperty without property");
                     }
-                    var order = Children(sp, "SortOrder").FirstOrDefault()?.InnerText.Trim();
+                    var order = sp.Children("SortOrder").FirstOrDefault()?.InnerText.Trim();
                     return (property, !String.IsNullOrEmpty(order) && ParseSortOrder(order));
                 })
                 .ToArray();
@@ -342,30 +343,12 @@ public class WfsRequestParameters
             _ => throw WfsException.InvalidParameterValue("sortBy", $"Invalid sort order: {order}")
         };
 
-    private static string UrlDecode(string value)
-    {
-        try
-        {
-            return Uri.UnescapeDataString(value.Replace('+', ' '));
-        }
-        catch (UriFormatException)
-        {
-            return value;
-        }
-    }
-
-    private static string? NullIfEmpty(string? value) => String.IsNullOrWhiteSpace(value) ? null : value.Trim();
-
-    private static string[] SplitList(string? value)
-        => String.IsNullOrWhiteSpace(value)
-            ? []
-            : value.Split(',').Select(v => v.Trim()).Where(v => v.Length > 0).ToArray();
 
     /// <summary>
     /// TYPENAMES=a,b or (a)(b) (2.0.0 KVP lists of queries without joins)
     /// </summary>
     private static string[] SplitTypeNames(string? value)
-        => SplitList(value?.Replace(")(", ",").Trim('(', ')'));
+        => (value?.Replace(")(", ",").Trim('(', ')')).SplitList();
 
     private static int? ParseCount(string? value, string locator)
     {
@@ -379,12 +362,6 @@ public class WfsRequestParameters
         }
         return count;
     }
-
-    private static string? Attribute(XmlNode node, string name)
-        => NullIfEmpty(node.Attributes?[name]?.Value);
-
-    private static IEnumerable<XmlNode> Children(XmlNode node, string localName)
-        => node.ChildNodes.Cast<XmlNode>().Where(n => n.NodeType == XmlNodeType.Element && n.LocalName == localName);
 
     #endregion
 }

@@ -9,7 +9,7 @@ using System.Text;
 using System.Text.Json;
 using DataFeature = gView.Framework.Core.Data.Feature;
 
-namespace gView.Server.Tests;
+namespace gView.Interoperability.OGC.Tests;
 
 /// <summary>
 /// WMS GetFeatureInfo returns geometries in the CRS of the request (CRS/SRS), not in the CRS of the data.

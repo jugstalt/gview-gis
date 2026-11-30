@@ -25,7 +25,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="gView.Server.Tests" />
+    <InternalsVisibleTo Include="gView.Interoperability.OGC.Tests" />
   </ItemGroup>
 
   <ItemGroup>

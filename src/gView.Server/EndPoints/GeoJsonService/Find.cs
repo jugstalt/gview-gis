@@ -65,8 +65,7 @@ public class Find : BaseApiEndpoint
          using var map = (await mapServerService.Instance.GetServiceMapAsync(mapService)).ThrowIfNull(service);
 
          var outSRef = request.OutCRS.ToSpatialReferenceOrDefault();
-         int maxRecordCount = map.MapServiceProperties?.MaxRecordCount > 0 ? map.MapServiceProperties.MaxRecordCount : 1000;
-         int limit = request.Limit is > 0 ? Math.Min(request.Limit.Value, maxRecordCount) : maxRecordCount;
+         int limit = map.ResultLimit(request.Limit);
          var layerIds = request.Layers?.Select(id => int.TryParse(id, out var value) ? value : throw new MapServerException($"Invalid layer id '{id}'")).ToHashSet();
          var pattern = new CqlCaseInsensitive(new CqlString(request.Contains ? $"%{text}%" : text));
 
@@ -120,34 +119,11 @@ public class Find : BaseApiEndpoint
              };
              filter.SetFeatureSpatialReference(outSRef, map.Display?.DatumTransformations);
 
-             var features = new List<gView.GeoJsonService.DTOs.Feature>();
-             using (var cursor = await featureClass.Search(filter) as IFeatureCursor)
+             if (await layer.IdentifyResultAsync(toc!.Name, filter, limit, outSRef, request.ReturnGeometry,
+                     new GeometryOptions(request.MaxAllowableOffset, request.GeometryPrecision)) is { } result)
              {
-                 IFeature feature;
-                 while (cursor is not null && (feature = await cursor.NextFeature()) is not null)
-                 {
-                     features.Add(feature.ToGeoJsonFeature(featureClass.IDFieldName, request.ReturnGeometry,
-                         new GeometryOptions(request.MaxAllowableOffset, request.GeometryPrecision)));
-                 }
+                 results.Add(result);
              }
-
-             if (features.Count == 0)
-             {
-                 continue;
-             }
-
-             bool exceededLimit = features.Count > limit;
-             results.Add(new IdentifyResult()
-             {
-                 LayerId = layer.ID.ToString(),
-                 LayerName = toc!.Name,
-                 FeatureCollection = new FeatureCollection()
-                 {
-                     CRS = outSRef is not null ? CoordinateReferenceSystem.CreateByName(outSRef.Name) : null,
-                     Features = exceededLimit ? features.Take(limit).ToList() : features,
-                     ExceededLimit = exceededLimit
-                 }
-             });
          }
 
          return new FindResponse() { Results = results };

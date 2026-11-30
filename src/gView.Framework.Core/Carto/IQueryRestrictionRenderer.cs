@@ -97,7 +97,7 @@ namespace gView.Framework.Core.Carto
         /// <see cref="IQueryRestrictionRenderer"/> needs all features; null entries (eg. no
         /// label renderer) are skipped. No renderer at all: the query is not restricted.
         /// </summary>
-        public static QueryRestriction ForRenderers(IFeatureLayer layer, double mapScale, IEnumerable<object?> renderers)
+        public static QueryRestriction ForRenderers(IFeatureLayer layer, double mapScale, IEnumerable<IRenderer?> renderers)
         {
             var parts = renderers
                 .Where(renderer => renderer is not null)
@@ -121,5 +121,22 @@ namespace gView.Framework.Core.Carto
                 : String.IsNullOrWhiteSpace(whereClause)
                     ? WhereClause!
                     : $"({whereClause}) AND ({WhereClause})";
+
+        /// <summary>
+        /// Restricts the query of the filter (<see cref="Combine"/>); false for <see cref="NoFeatures"/>:
+        /// nothing to query, the caller skips the query.
+        /// </summary>
+        public bool ApplyTo(Data.Filters.IQueryFilter filter)
+        {
+            if (IsNoFeatures)
+            {
+                return false;
+            }
+            if (Kind == QueryRestrictionKind.Where)
+            {
+                filter.WhereClause = Combine(filter.WhereClause);
+            }
+            return true;
+        }
     }
 }

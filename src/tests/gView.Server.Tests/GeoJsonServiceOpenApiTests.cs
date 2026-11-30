@@ -115,7 +115,7 @@ public class GeoJsonServiceOpenApiTests
     }
 
     [Fact]
-    public void FindParameters()
+    public void ToFindRequest_QueryParameters_AreParsed()
     {
         var request = new QueryCollection(Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(
             "?searchText=Wien&searchFields=NAME,LAND&layers=0,1&contains=false&returnGeometry=centroid&limit=5&geometryPrecision=2&maxAllowableOffset=10")).ToFindRequest();

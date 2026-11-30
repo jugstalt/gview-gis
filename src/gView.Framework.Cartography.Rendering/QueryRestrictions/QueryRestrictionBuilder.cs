@@ -1,5 +1,6 @@
 ﻿#nullable enable
 
+using gView.Framework.Cartography.Rendering.Extensions;
 using gView.Framework.Core.Carto;
 using gView.Framework.Core.Data;
 using System;
@@ -29,15 +30,6 @@ namespace gView.Framework.Cartography.Rendering.QueryRestrictions
     public static class QueryRestrictionBuilder
     {
         public const int MaxValues = 500;
-
-        public static bool IsTextField(this IField field)
-            => field.type is FieldType.String or FieldType.NString or FieldType.character;
-
-        public static bool IsIntegerField(this IField field)
-            => field.type is FieldType.integer or FieldType.smallinteger or FieldType.biginteger or FieldType.ID;
-
-        public static bool IsNumericField(this IField field)
-            => field.IsIntegerField() || field.type is FieldType.Float or FieldType.Double;
 
         /// <summary>
         /// "field IN ('a','b')" for text, "field IN (1,2)" for integer fields. Null if a value
@@ -123,18 +115,5 @@ namespace gView.Framework.Cartography.Rendering.QueryRestrictions
 
         private static string Number(double value)
             => value.ToString("R", CultureInfo.InvariantCulture);
-
-        public static string Description(this QueryRestrictionAvailability availability)
-            => availability switch
-            {
-                QueryRestrictionAvailability.Available => "",
-                QueryRestrictionAvailability.AllOtherValues => "Not possible with \"All other values\": every feature is drawn.",
-                QueryRestrictionAvailability.NoValueField => "Choose a value field first.",
-                QueryRestrictionAvailability.FieldType => "Only for text and integer fields (Value Map) or numeric fields (Quantity).",
-                QueryRestrictionAvailability.TooManyValues => $"Not used with more than {MaxValues} classes.",
-                QueryRestrictionAvailability.NoClasses => "No classes.",
-                QueryRestrictionAvailability.CartographicMethod => "Only with the simple cartographic method.",
-                _ => availability.ToString()
-            };
     }
 }

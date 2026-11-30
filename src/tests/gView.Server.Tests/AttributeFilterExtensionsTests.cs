@@ -47,7 +47,7 @@ public class AttributeFilterExtensionsTests
     }
 
     [Fact]
-    public void Resolve_BoolAndNull()
+    public void Resolve_BoolAndNull_WrittenAsOneAndNull()
     {
         Assert.Equal("A = 1 AND B IS NULL OR B = NULL",
             Filter("A = @a AND B IS NULL OR B = @b", """{ "a": true, "b": null }""").WhereClauseWithResolveParameters());

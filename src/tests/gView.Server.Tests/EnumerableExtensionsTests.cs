@@ -42,6 +42,6 @@ public class EnumerableExtensionsTests
     [InlineData(null, MapLayerVisibilityPattern.Defaults)]
     [InlineData(new[] { "0", "1" }, MapLayerVisibilityPattern.Normal)]
     [InlineData(new[] { "-0", "+2" }, MapLayerVisibilityPattern.IncludeExclude)]
-    public void Pattern(string[]? ids, MapLayerVisibilityPattern pattern)
+    public void GetVisibilityPattern_LayerIds_DefaultsNormalOrIncludeExclude(string[]? ids, MapLayerVisibilityPattern pattern)
         => Assert.Equal(pattern, ids!.GetVisibilityPattern());
 }

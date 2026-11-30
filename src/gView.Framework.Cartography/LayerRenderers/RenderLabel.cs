@@ -107,14 +107,9 @@ namespace gView.Framework.Cartography.LayerRenderers
                 labelRenderer.PrepareQueryFilter(_map.Display, _layer, filter);
 
                 // eg. a scale dependent label renderer without an item at this scale
-                var queryRestriction = QueryRestriction.ForRenderers(_layer, _map.Display.MapScale, [labelRenderer]);
-                if (queryRestriction.IsNoFeatures)
+                if (!QueryRestriction.ForRenderers(_layer, _map.Display.MapScale, [labelRenderer]).ApplyTo(filter))
                 {
                     return;
-                }
-                if (queryRestriction.Kind == QueryRestrictionKind.Where)
-                {
-                    filter.WhereClause = queryRestriction.Combine(filter.WhereClause);
                 }
 
                 #endregion

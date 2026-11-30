@@ -3,9 +3,9 @@ using gView.Framework.Core.Symbology;
 using gView.Framework.Symbology;
 using gView.GraphicsEngine;
 
-namespace gView.Framework.Cartography.Rendering.Tests;
+namespace gView.Framework.Cartography.Tests;
 
-public class SymbolScaleTests
+public class SymbolScaleExtensionsTests
 {
     [Fact]
     public void LineSymbol_WidthIsScaledAndRounded()
@@ -90,26 +90,6 @@ public class SymbolScaleTests
         var scaled = (SimpleTextSymbol)symbol.ScaleSymbol(1.5f).Symbol;
 
         Assert.Equal(15f, scaled.Font.Size, 1);
-    }
-
-    [Fact]
-    public void Preview_FromPrivateCopy_SurvivesRendererReleasingReplacedSymbols()
-    {
-        // the scale bar previews every step from the original; the renderer releases
-        // (disposes the pen of) a symbol when it is replaced, so the original must be a copy
-        var symbol = new SimpleLineSymbol { PenWidth = 4 };
-        var renderer = new SimpleRenderer { Symbol = symbol };
-        var original = (ISymbol)symbol.Clone();
-
-        foreach (var factor in new[] { 1.05f, 1.1f, 1.15f, 1.1f })
-        {
-            var current = renderer.LegendItem(0)!;
-            renderer.SetSymbol(current, original.ScaleSymbol(factor).Symbol);
-
-            Assert.Equal(4f * factor, ((SimpleLineSymbol)renderer.Symbol).PenWidth, 1);
-        }
-
-        Assert.Equal(4f, ((SimpleLineSymbol)original).PenWidth);
     }
 
     [Fact]

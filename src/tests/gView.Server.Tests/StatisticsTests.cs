@@ -86,7 +86,7 @@ public class StatisticsTests
     }
 
     [Fact]
-    public void QueryParameters_Statistics()
+    public void ToGetFeaturesRequest_StatisticsGroupByHaving_AreParsed()
     {
         var request = new QueryCollection(Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(
             "?command=statistics&statistics=count:OBJECTID:n,avg:EW&groupBy=LAND&having=n>2")).ToGetFeaturesRequest();

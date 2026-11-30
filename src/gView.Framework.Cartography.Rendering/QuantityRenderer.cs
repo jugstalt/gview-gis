@@ -1,4 +1,5 @@
 ﻿using gView.Framework.Cartography.Rendering.QueryRestrictions;
+using gView.Framework.Cartography.Rendering.Extensions;
 using gView.Framework.Common;
 using gView.Framework.Core.Carto;
 using gView.Framework.Core.Common;

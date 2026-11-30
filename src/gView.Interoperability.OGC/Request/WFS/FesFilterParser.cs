@@ -12,6 +12,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Xml;
+using gView.Interoperability.OGC.Extensions;
 
 namespace gView.Interoperability.OGC.Request.WFS;
 
@@ -60,7 +61,7 @@ public class FesFilterParser
             return WfsFilter.Empty;
         }
 
-        var children = Elements(filter).ToList();
+        var children = filter.Elements().ToList();
         if (children.Count == 0)
         {
             return WfsFilter.Empty;
@@ -112,7 +113,7 @@ public class FesFilterParser
             case "And":
             case "Or":
                 {
-                    var operands = Elements(element).ToList();
+                    var operands = element.Elements().ToList();
                     if (operands.Count < 2)
                     {
                         throw Invalid($"{element.LocalName} needs at least two operands");
@@ -124,7 +125,7 @@ public class FesFilterParser
                 }
             case "Not":
                 {
-                    var operands = Elements(element).ToList();
+                    var operands = element.Elements().ToList();
                     if (operands.Count != 1)
                     {
                         throw Invalid("Not needs exactly one operand");
@@ -146,7 +147,7 @@ public class FesFilterParser
             case "PropertyIsNull":
             case "PropertyIsNil":
                 {
-                    var operands = Elements(element).ToList();
+                    var operands = element.Elements().ToList();
                     if (operands.Count != 1 || !IsPropertyReference(operands[0]))
                     {
                         throw Invalid($"{element.LocalName} needs a property");
@@ -173,7 +174,7 @@ public class FesFilterParser
 
     private CqlPredicate Comparison(XmlElement element, string op)
     {
-        var operands = Elements(element).ToList();
+        var operands = element.Elements().ToList();
         if (operands.Count != 2)
         {
             throw Invalid($"{element.LocalName} needs two operands");
@@ -193,7 +194,7 @@ public class FesFilterParser
 
     private CqlPredicate Like(XmlElement element)
     {
-        var operands = Elements(element).ToList();
+        var operands = element.Elements().ToList();
         if (operands.Count != 2 || !IsPropertyReference(operands[0]) || operands[1].LocalName != "Literal")
         {
             throw Invalid("PropertyIsLike needs a property and a literal");
@@ -225,7 +226,7 @@ public class FesFilterParser
 
     private CqlPredicate Between(XmlElement element)
     {
-        var operands = Elements(element).ToList();
+        var operands = element.Elements().ToList();
         var lower = operands.FirstOrDefault(o => o.LocalName == "LowerBoundary");
         var upper = operands.FirstOrDefault(o => o.LocalName == "UpperBoundary");
         if (operands.Count != 3 || !IsPropertyReference(operands[0]) || lower is null || upper is null)
@@ -407,7 +408,7 @@ public class FesFilterParser
         };
 
         // the geometry property (PropertyName/ValueReference) is optional, the geometry is the other operand
-        var geometryElement = Elements(element).FirstOrDefault(e => !IsPropertyReference(e))
+        var geometryElement = element.Elements().FirstOrDefault(e => !IsPropertyReference(e))
             ?? throw Invalid($"{element.LocalName} needs a geometry");
 
         var crs = _defaultCrs;
@@ -502,17 +503,14 @@ public class FesFilterParser
 
     #region Helper
 
-    private static IEnumerable<XmlElement> Elements(XmlNode node)
-        => node.ChildNodes.OfType<XmlElement>();
-
     private static XmlElement SingleElement(XmlElement element)
     {
-        var children = Elements(element).ToList();
+        var children = element.Elements().ToList();
         return children.Count == 1 ? children[0] : throw Invalid($"{element.LocalName} needs exactly one value");
     }
 
     private static IEnumerable<XmlElement> FlattenAnd(XmlElement and)
-        => Elements(and).SelectMany(e => e.LocalName == "And" ? FlattenAnd(e) : [e]);
+        => and.Elements().SelectMany(e => e.LocalName == "And" ? FlattenAnd(e) : [e]);
 
     private static bool IsPropertyReference(XmlElement element)
         => element.LocalName is "PropertyName" or "ValueReference";

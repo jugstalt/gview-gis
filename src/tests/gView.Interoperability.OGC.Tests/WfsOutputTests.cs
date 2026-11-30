@@ -5,7 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Xml.Linq;
 
-namespace gView.Server.Tests;
+namespace gView.Interoperability.OGC.Tests;
 
 /// <summary>
 /// WFS GeoJSON output and the stored query GetFeatureById

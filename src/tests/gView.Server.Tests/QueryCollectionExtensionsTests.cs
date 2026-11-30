@@ -25,7 +25,7 @@ public class QueryCollectionExtensionsTests
     }
 
     [Fact]
-    public void ListsCrsAndPaging()
+    public void ToGetFeaturesRequest_ListsCrsAndPaging_AreParsed()
     {
         var request = Request("?outFields=NAME, EW&returnGeometry=geometry&outCRS=4326&orderBy=NAME DESC&objectIds=1,2&limit=10&offset=20&command=idsOnly");
 
@@ -52,7 +52,7 @@ public class QueryCollectionExtensionsTests
     }
 
     [Fact]
-    public void WhereAndCql2Text()
+    public void ToGetFeaturesRequest_WhereIsSqlAndFilterIsCql2Text()
     {
         var request = Request("?where=EW>1000&filter=NAME='Wien'");
 
@@ -61,7 +61,7 @@ public class QueryCollectionExtensionsTests
     }
 
     [Fact]
-    public void Cql2Json()
+    public void ToGetFeaturesRequest_FilterLangCql2Json_KeepsTheJsonFilter()
     {
         var json = """{"op":"=","args":[{"property":"NAME"},"Wien"]}""";
         var request = Request($"?filter-lang=cql2-json&filter={Uri.EscapeDataString(json)}");

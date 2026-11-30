@@ -1,4 +1,5 @@
 ﻿using gView.Framework.Cartography.Rendering.QueryRestrictions;
+using gView.Framework.Cartography.Rendering.Extensions;
 using gView.Framework.Common;
 using gView.Framework.Common.Collection;
 using gView.Framework.Core.Carto;
@@ -67,48 +68,48 @@ public class ValueMapRenderer : Cloner, IFeatureRenderer, IDefault, ILegendGroup
     {
         if (string.IsNullOrEmpty(_valueField))
         {
-            return QueryRestrictions.QueryRestrictionAvailability.NoValueField;
+            return QueryRestrictionAvailability.NoValueField;
         }
 
         var field = layer?.FeatureClass?.FindField(_valueField);
         if (field is null)
         {
-            return QueryRestrictions.QueryRestrictionAvailability.NoValueField;
+            return QueryRestrictionAvailability.NoValueField;
         }
 
         if (!field.IsTextField() && !field.IsIntegerField())
         {
-            return QueryRestrictions.QueryRestrictionAvailability.FieldType;
+            return QueryRestrictionAvailability.FieldType;
         }
 
         if (_cartoMethod != LegendGroupCartographicMethod.Simple)
         {
-            return QueryRestrictions.QueryRestrictionAvailability.CartographicMethod;
+            return QueryRestrictionAvailability.CartographicMethod;
         }
 
         if (_symbolTable.Keys.Any(k => k == AllOtherValuesKey))
         {
-            return QueryRestrictions.QueryRestrictionAvailability.AllOtherValues;
+            return QueryRestrictionAvailability.AllOtherValues;
         }
 
         int count = _symbolTable.Keys.Count();
         if (count == 0)
         {
-            return QueryRestrictions.QueryRestrictionAvailability.NoClasses;
+            return QueryRestrictionAvailability.NoClasses;
         }
 
         if (count > QueryRestrictionBuilder.MaxValues)
         {
-            return QueryRestrictions.QueryRestrictionAvailability.TooManyValues;
+            return QueryRestrictionAvailability.TooManyValues;
         }
 
-        return QueryRestrictions.QueryRestrictionAvailability.Available;
+        return QueryRestrictionAvailability.Available;
     }
 
     public QueryRestriction GetQueryRestriction(IFeatureLayer layer, double mapScale)
     {
         if (!_queryOnlyClassValues
-            || GetQueryRestrictionAvailability(layer) != QueryRestrictions.QueryRestrictionAvailability.Available)
+            || GetQueryRestrictionAvailability(layer) != QueryRestrictionAvailability.Available)
         {
             return QueryRestriction.AllFeatures;
         }

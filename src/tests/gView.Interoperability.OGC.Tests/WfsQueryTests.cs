@@ -10,7 +10,7 @@ using gView.Interoperability.OGC.Request.WFS;
 using System.Xml;
 using System.Xml.Linq;
 
-namespace gView.Server.Tests;
+namespace gView.Interoperability.OGC.Tests;
 
 /// <summary>
 /// WFS filters (Filter 1.x / FES 2.0 → CQL2 → SQL), resource ids, sorting, property selection, paging and counting

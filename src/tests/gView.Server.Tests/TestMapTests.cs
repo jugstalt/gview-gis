@@ -168,7 +168,7 @@ public class TestMapTests
     {
         var codes = String.Join(",", Enumerable.Range(1, 100));
 
-        Assert.Equal(SpatialReferenceExtensions.MaxTestMapProjections, codes.ParseEpsgCodes().Length);
+        Assert.Equal(StringExtensions.MaxTestMapProjections, codes.ParseEpsgCodes().Length);
     }
 
     [Fact]
