@@ -147,6 +147,11 @@ public class ApplyEdits : BaseApiEndpoint
          {
              throw new MapServerException("applyEdits: the database can't run edits of several layers in one transaction; send one request per layer");
          }
+         if (session is null && edits.Sum(e => (e.Adds.Count > 0 ? 1 : 0) + (e.Updates.Count > 0 ? 1 : 0) + e.Deletes.Count) > 1)
+         {
+             // without a transaction a failing later step would leave the earlier ones applied (not all or nothing)
+             throw new MapServerException("applyEdits: the database can't run several edit steps in one transaction; send adds, updates or one delete per request");
+         }
 
          async Task<bool> Run(IFeatureEditSession? editSession)
          {

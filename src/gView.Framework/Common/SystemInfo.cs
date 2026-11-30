@@ -11,7 +11,7 @@ namespace gView.Framework.Common
 {
     public class SystemInfo
     {
-        public static Version Version = new Version(9, 26, 4801);
+        public static Version Version = new Version(9, 26, 4802);
 
         #region -> Private Variables
 

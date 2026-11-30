@@ -65,6 +65,11 @@ namespace gView.Interoperability.OGC
                 {
                     version = RequestVersion(parameters);
 
+                    if (IsNotSupported(operation, version))
+                    {
+                        throw WfsException.OperationNotSupported(operation);
+                    }
+
                     switch (operation.ToLowerInvariant())
                     {
                         case "describefeaturetype":
@@ -73,25 +78,15 @@ namespace gView.Interoperability.OGC
                         case "getfeature":
                             await GetFeature(context, parameters, version);
                             break;
-                        case "transaction":
-                        case "lockfeature":
-                        case "getfeaturewithlock":
-                        case "getgmlobject":
-                        case "liststoredqueries" when version == WfsVersion.V200:
+                        case "liststoredqueries":
                             await ListStoredQueries(context);
                             break;
-                        case "describestoredqueries" when version == WfsVersion.V200:
+                        case "describestoredqueries":
                             context.ServiceRequest.Response = WfsStoredQueries.WriteDescriptions(
                                 parameters.StoredQueryId?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                                 ?? [WfsStoredQueries.GetFeatureById]);
                             context.ServiceRequest.ResponseContentType = "text/xml";
                             break;
-                        case "getpropertyvalue":
-                        case "liststoredqueries":
-                        case "describestoredqueries":
-                        case "createstoredquery":
-                        case "dropstoredquery":
-                            throw WfsException.OperationNotSupported(operation);
                         default:
                             throw WfsException.InvalidParameterValue("request", $"Unknown request {operation}");
                     }
@@ -396,6 +391,19 @@ namespace gView.Interoperability.OGC
 
             return WfsVersions.Parse(parameters.VersionString) ?? WfsVersions.Supported[0];
         }
+
+        /// <summary>
+        /// The WFS is read only: transactions, locks, GetGmlObject, GetPropertyValue and managing stored queries are
+        /// OperationNotSupported (501) in every version; listing/describing stored queries only exists in 2.0.0.
+        /// </summary>
+        internal static bool IsNotSupported(string operation, WfsVersion version)
+            => operation.ToLowerInvariant() switch
+            {
+                "transaction" or "lockfeature" or "getfeaturewithlock" or "getgmlobject"
+                    or "getpropertyvalue" or "createstoredquery" or "dropstoredquery" => true,
+                "liststoredqueries" or "describestoredqueries" => version != WfsVersion.V200,
+                _ => false
+            };
 
         internal static WfsVersion RequestVersion(WfsRequestParameters parameters)
         {

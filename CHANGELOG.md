@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/)
 and this project adheres to [Semantic Versioning](http://semver.org/).
 
+## 9.26.4802
+
+## Fixed
+
+- WFS: `Transaction`, `LockFeature`, `GetFeatureWithLock` and `GetGmlObject` were answered with the stored query
+  list (HTTP 200) instead of `OperationNotSupported` (501), the WFS is read only. `WFSRequest.IsNotSupported` now
+  decides it for every version before the operation runs (also `GetPropertyValue`, `CreateStoredQuery`,
+  `DropStoredQuery`; `ListStoredQueries`/`DescribeStoredQueries` only in 2.0.0); tests.
+- GeoJson Services `.../applyEdits`: a database without edit sessions (no transaction) ran adds, updates and deletes
+  of a layer one after another, so a failing later step left the earlier ones applied (not all or nothing). Without
+  an edit session a request may now hold only one step (adds, updates or one delete), otherwise it is rejected.
+- GeoJson Services `.../identify`: with `layerOption=all` the `layers` ids were ignored and every layer was queried.
+  The ids (also `+id`/`-id`) now pick the layers like GetMap, all layers regardless of visibility stay the default.
+- Carto: private copies of symbols and renderers were never released (`Release()`): the originals of the symbol
+  scale bar (group renderer list and quick symbol editor) after Apply, after pasting a renderer or when the bar was
+  closed without Apply/Cancel, the revert copy of the group renderer item editor, and the previous renderer of the
+  renderer clipboard. Cancel hands the originals back into the renderer instead of cloning them again, and closing
+  the scale bar awaits its Cancel (errors are shown instead of lost).
+
 ## 9.26.4306
 
 ## Added

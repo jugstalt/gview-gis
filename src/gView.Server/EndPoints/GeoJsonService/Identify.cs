@@ -106,13 +106,10 @@ public class Identify : BaseApiEndpoint
              .OrderBy(l => map.TOC.GetTOCElementOrder(l.toc!))
              .ToList();
 
-         if (option != "all")
-         {
-             // only read: the layers of the service map are shared between requests
-             layers = layers
-                 .Where(l => GetMap.IsVisible(map, l.layer, request.Layers) && l.layer.RenderInScale(map.Display))
-                 .ToList();
-         }
+         // only read: the layers of the service map are shared between requests
+         layers = option == "all"
+             ? layers.Where(l => GetMap.IsVisible(map, l.layer, request.Layers, defaultVisible: true)).ToList()  // ids still pick the layers
+             : layers.Where(l => GetMap.IsVisible(map, l.layer, request.Layers) && l.layer.RenderInScale(map.Display)).ToList();
 
          #endregion
 

@@ -1,4 +1,4 @@
-#nullable enable
+﻿#nullable enable
 
 using gView.Framework.Core.Data;
 using System;

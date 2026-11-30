@@ -266,7 +266,7 @@ else
         if (rendererItem.Equals(_scaleItem))
         {
             // the scale bar's originals belong to the replaced renderer
-            _scaleOriginals.Remove(rendererItem);
+            ReleaseScaleOriginals(rendererItem);
             _scaleItem = default(TItem);
         }
 
@@ -279,6 +279,10 @@ else
         {
             _rendererClipboard.Changed -= OnRendererClipboardChanged;
         }
+
+        // private clone, not part of the layer (the scale originals stay: an open bar cancels into them on its dispose)
+        _revertRenderer?.Release();
+        _revertRenderer = null;
     }
 
     #endregion
@@ -351,6 +355,7 @@ else
         }
 
         _revertItem = item;
+        _revertRenderer?.Release();  // private clone of the previous item
         _revertRenderer = item.Renderer?.Clone() as IRenderer;
         _revertProperties = ItemProperties.ToDictionary(p => p, p => p.GetValue(item));
     }
@@ -415,6 +420,7 @@ else
         _editRendererItem = default(TItem);
         _editItem = default(TItem);
         _revertItem = default(TItem);
+        _revertRenderer?.Release();  // private clone, not part of the layer
         _revertRenderer = null;
         _revertProperties = null;
     });
@@ -501,6 +507,7 @@ else
 
     private Task BeginScale(TItem rendererItem)
     {
+        ReleaseScaleOriginals(rendererItem);  // copies of an earlier bar that was closed without Apply/Cancel
         if (rendererItem.Renderer is ILegendGroup legendGroup)
         {
             _scaleOriginals[rendererItem] = Enumerable.Range(0, legendGroup.LegendItemCount)
@@ -528,26 +535,46 @@ else
 
     private Task CommitScale(TItem rendererItem)
     {
-        _scaleOriginals.Remove(rendererItem);
+        ReleaseScaleOriginals(rendererItem);
         return Task.CompletedTask;
     }
 
     private async Task CancelScale(TItem rendererItem)
     {
-        await SetItemSymbols(rendererItem, original => (ISymbol)original.Clone());
-        _scaleOriginals.Remove(rendererItem);
+        // the private copies go back into the renderer (it owns them from now on)
+        if (await SetItemSymbols(rendererItem, original => original))
+        {
+            _scaleOriginals.Remove(rendererItem);
+        }
+        else
+        {
+            ReleaseScaleOriginals(rendererItem);
+        }
+    }
+
+    /// <summary>drops the private copies of an item and releases them (they are not part of any renderer)</summary>
+    private void ReleaseScaleOriginals(TItem rendererItem)
+    {
+        if (_scaleOriginals.Remove(rendererItem, out var originals))
+        {
+            foreach (var original in originals)
+            {
+                original?.Release();
+            }
+        }
     }
 
     /// <summary>
-    /// replaces the legend items (by index) with a symbol created from the original
+    /// replaces the legend items (by index) with a symbol created from the original;
+    /// false if the item has no originals (any more) or they don't fit its renderer
     /// </summary>
-    private async Task SetItemSymbols(TItem rendererItem, Func<ISymbol, ISymbol> create)
+    private async Task<bool> SetItemSymbols(TItem rendererItem, Func<ISymbol, ISymbol> create)
     {
         if (!_scaleOriginals.TryGetValue(rendererItem, out var originals)
             || rendererItem.Renderer is not ILegendGroup legendGroup
             || legendGroup.LegendItemCount != originals.Length)
         {
-            return;
+            return false;
         }
 
         var current = Enumerable.Range(0, legendGroup.LegendItemCount)
@@ -564,6 +591,7 @@ else
 
         await OnRendererChanged.InvokeAsync(rendererItem);
         await InvokeAsync(StateHasChanged);
+        return true;
     }
 
     #endregion

@@ -156,14 +156,16 @@ public class GetMap : BaseApiEndpoint
 
     /// <summary>
     /// Whether a layer is visible with the layer ids of a request, without changing it: null = the defaults of the
-    /// service, ids = exactly these (a group shows all its layers), +id/-id = add to/remove from the defaults
+    /// service, ids = exactly these (a group shows all its layers), +id/-id = add to/remove from the defaults.
+    /// <paramref name="defaultVisible"/> replaces the layer's own visibility as the default (identify with layerOption=all: every layer)
     /// </summary>
-    internal static bool IsVisible(IServiceMap map, ILayer layer, string[]? layerIds)
+    internal static bool IsVisible(IServiceMap map, ILayer layer, string[]? layerIds, bool? defaultVisible = null)
     {
+        bool defaults = defaultVisible ?? layer.Visible;
         var visibilityPattern = layerIds!.GetVisibilityPattern();  // null = defaults
         if (visibilityPattern == MapLayerVisibilityPattern.Defaults)
         {
-            return layer.Visible;
+            return defaults;
         }
 
         var layerVisibility = layerIds!.LayerOrParentIsInArray(layer, map.TOC?.GetTOCElement(layer));  // if group is shown -> all layers in group are shown...
@@ -174,7 +176,7 @@ public class GetMap : BaseApiEndpoint
             (_, MapLayerVisibility.Include) => true,
             (_, MapLayerVisibility.Exclude) => false,
             (MapLayerVisibilityPattern.Normal, MapLayerVisibility.Invisible) => false,
-            _ => layer.Visible
+            _ => defaults
         };
     }
 

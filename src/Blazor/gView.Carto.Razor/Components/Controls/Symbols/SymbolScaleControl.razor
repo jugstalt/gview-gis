@@ -1,5 +1,5 @@
 @inherits BaseHandler
-@implements IDisposable
+@implements IAsyncDisposable
 
 @*
     Inline bar to scale a symbol (or all symbols of a renderer item) in percent.
@@ -94,13 +94,13 @@
         await OnClose.InvokeAsync();
     });
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
         // removed without Apply (eg. another item opened its bar): discard the preview
         if (!_finished && _percent != 100 && Cancel is not null)
         {
             _finished = true;
-            try { _ = Cancel(); } catch { }
+            await HandleAsync(Cancel);  // awaited: a failing restore is reported, not lost
         }
     }
 }

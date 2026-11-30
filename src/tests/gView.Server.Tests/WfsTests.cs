@@ -388,6 +388,31 @@ public class WfsTests
         Assert.Equal(501, WfsException.OperationNotSupported("Transaction").HttpStatusCode);
     }
 
+    [Theory]
+    [InlineData("Transaction", WfsVersion.V200)]
+    [InlineData("Transaction", WfsVersion.V110)]
+    [InlineData("LockFeature", WfsVersion.V200)]
+    [InlineData("GetFeatureWithLock", WfsVersion.V110)]
+    [InlineData("GetGmlObject", WfsVersion.V110)]
+    [InlineData("GetPropertyValue", WfsVersion.V200)]
+    [InlineData("CreateStoredQuery", WfsVersion.V200)]
+    [InlineData("ListStoredQueries", WfsVersion.V110)]
+    [InlineData("DescribeStoredQueries", WfsVersion.V100)]
+    public void IsNotSupported_WriteAndLockOperations_AreOperationNotSupported(string operation, WfsVersion version)
+    {
+        Assert.True(WFSRequest.IsNotSupported(operation, version));
+    }
+
+    [Theory]
+    [InlineData("GetFeature", WfsVersion.V100)]
+    [InlineData("DescribeFeatureType", WfsVersion.V110)]
+    [InlineData("ListStoredQueries", WfsVersion.V200)]
+    [InlineData("DescribeStoredQueries", WfsVersion.V200)]
+    public void IsNotSupported_ReadOperations_AreServed(string operation, WfsVersion version)
+    {
+        Assert.False(WFSRequest.IsNotSupported(operation, version));
+    }
+
     #endregion
 
     #region Helper

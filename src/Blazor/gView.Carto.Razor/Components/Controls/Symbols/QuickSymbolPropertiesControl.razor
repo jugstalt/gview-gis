@@ -204,6 +204,7 @@ else if(SymbolDefaultGeometry != GeometryType.Unknown)
     {
         // a private copy: the renderer releases (disposes) a symbol when it is replaced,
         // the original itself is gone after the first preview
+        _scaleOriginal?.Release();  // a copy of an earlier bar that was never applied or cancelled
         _scaleOriginal = Symbol?.Clone() as ISymbol;
         _scalePreviewed = false;
         return Task.CompletedTask;
@@ -229,6 +230,10 @@ else if(SymbolDefaultGeometry != GeometryType.Unknown)
         {
             _undoSymbol = _scaleOriginal;
         }
+        else
+        {
+            _scaleOriginal?.Release();  // nothing previewed: the copy is not used
+        }
         _scaleOriginal = null;
 
         return Task.CompletedTask;
@@ -239,6 +244,10 @@ else if(SymbolDefaultGeometry != GeometryType.Unknown)
         if (_scaleOriginal is not null && _scalePreviewed)
         {
             await SetScaledSymbol(_scaleOriginal);
+        }
+        else
+        {
+            _scaleOriginal?.Release();  // nothing previewed: the copy is not used
         }
         _scaleOriginal = null;
     }

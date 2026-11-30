@@ -14,7 +14,9 @@ public class RendererClipboardService : IRendererClipboard
 
     public void Copy(IRenderer renderer, GeometryType layerGeometryType)
     {
+        var previous = Renderer;
         Renderer = (IRenderer)renderer.Clone();
+        previous?.Release();  // the clipboard's own clone: pasting always clones it again
         _layerGeometryType = layerGeometryType;
         Changed?.Invoke();
     }
