@@ -61,6 +61,15 @@ public class QueryCollectionExtensionsTests
     }
 
     [Fact]
+    public void ToGetFeaturesRequest_WhereWithParameters_ValuesBecomeLiterals()
+    {
+        var parameters = Uri.EscapeDataString("""{ "name": "O'Brien", "ew": 1000, "aktiv": true }""");
+        var request = Request($"?where=NAME=@name AND EW>@ew AND AKTIV=@aktiv&parameters={parameters}");
+
+        Assert.Equal("NAME='O''Brien' AND EW>1000 AND AKTIV=1", request.Filter!.WhereClauseWithResolveParameters());
+    }
+
+    [Fact]
     public void ToGetFeaturesRequest_FilterLangCql2Json_KeepsTheJsonFilter()
     {
         var json = """{"op":"=","args":[{"property":"NAME"},"Wien"]}""";
@@ -78,6 +87,9 @@ public class QueryCollectionExtensionsTests
     [InlineData("?returnGeometry=all")]
     [InlineData("?filter=x&filter-lang=sql")]
     [InlineData("?filter={&filter-lang=cql2-json")]
+    [InlineData("?parameters={\"a\":1}")]                    // parameters without where
+    [InlineData("?where=A=@a&parameters={")]                 // no JSON
+    [InlineData("?where=A=@a&parameters=[1]")]               // no object
     public void Invalid_IsBadRequest(string queryString)
     {
         Assert.Throws<MapServerException>(() => Request(queryString));

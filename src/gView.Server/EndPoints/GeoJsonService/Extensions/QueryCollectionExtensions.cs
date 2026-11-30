@@ -5,6 +5,7 @@ using gView.Framework.Core.Exceptions;
 using gView.GeoJsonService.DTOs;
 using Microsoft.AspNetCore.Http;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 
@@ -65,11 +66,17 @@ internal static class QueryCollectionExtensions
 
         var where = Value("where");
         var filter = Value("filter");
+        var parameters = Value("parameters");
+        if (parameters is not null && where is null)
+        {
+            throw new MapServerException("parameters need a where clause with @name placeholders");
+        }
         if (where is not null || filter is not null)
         {
             request.Filter = new AttributeFilter()
             {
                 WhereClause = where,
+                Parameters = parameters is null ? null : ParametersOf(parameters),
                 Cql2 = filter is null
                     ? null
                     : (Value("filter-lang")?.ToLowerInvariant() ?? "cql2-text") switch
@@ -230,6 +237,31 @@ internal static class QueryCollectionExtensions
                 => CoordinateReferenceSystem.CreateByName($"EPSG:{code}"),
             _ => throw new MapServerException($"Invalid value for the parameter {name}: {value} (EPSG:code or code)")
         };
+
+    /// <summary>
+    /// The values of the @name placeholders of where, as on POST: a JSON object {"name": value} (number, string, boolean,
+    /// null). The values are written as SQL literals, never as SQL text (see WhereClauseWithResolveParameters).
+    /// </summary>
+    private static Dictionary<string, object> ParametersOf(string json)
+    {
+        JsonElement element;
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            element = document.RootElement.Clone();
+        }
+        catch (JsonException ex)
+        {
+            throw new MapServerException($"Invalid parameters: {ex.Message}");
+        }
+
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            throw new MapServerException("Invalid parameters: a JSON object {\"name\": value}");
+        }
+
+        return element.EnumerateObject().ToDictionary(p => p.Name, p => (object)p.Value, StringComparer.OrdinalIgnoreCase);
+    }
 
     private static JsonElement JsonElementOf(string json)
     {

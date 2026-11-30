@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## 9.26.4901
 
+## Added
+
+- GeoJson Services query (GET): `parameters` with the values of the `@name` placeholders of `where`, as on POST
+  (JSON object, e.g. `where=NAME=@name&parameters={"name":"Wien"}`); the values are written as SQL literals (quotes
+  doubled, booleans 1/0, null). `where` stays a SQL where clause next to the CQL2 `filter` (not an alias of it);
+  `parameters` without `where` or not a JSON object is a 400. OpenAPI lists the parameter; tests.
+
 ## Changed
 
 - WMS over GeoServices: the links of the service page and the capabilities use the Esri spelling

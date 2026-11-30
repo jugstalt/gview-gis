@@ -113,7 +113,8 @@ internal static class GeoJsonServiceOpenApi
         {
             paths["/query/{layerId}"] = Operation<GetFeaturesRequest, FeatureCollection>("Features, ids, a count, distinct values or statistics of a layer", "Query",
                 [("command", "select, distinct, countOnly, idsOnly or statistics"), ("outFields", "fields, comma separated (default *)"),
-                 ("returnGeometry", "none, geometry, bbox or centroid"), ("outCRS", "EPSG:code"), ("where", "SQL where clause"),
+                 ("returnGeometry", "none, geometry, bbox or centroid"), ("outCRS", "EPSG:code"), ("where", "SQL where clause (values also as @name placeholders, see parameters)"),
+                 ("parameters", "values of the @name placeholders of where: JSON object, e.g. {\"name\":\"Wien\"}"),
                  ("filter", "CQL2 filter"), ("filter-lang", "cql2-text (default) or cql2-json"), ("bbox", "minx,miny,maxx,maxy"),
                  ("bbox-crs", "CRS of bbox"), ("objectIds", "comma separated"), ("orderBy", "field [ASC|DESC], comma separated"),
                  ("limit", "max. features"), ("offset", "paging"), ("statistics", "type:field[:alias], comma separated"),
