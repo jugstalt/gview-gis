@@ -318,9 +318,9 @@ public sealed class NetworkBuildService
 
     /// <summary>
     /// How points within the tolerance of each other are resolved: with <see cref="NodeConflictMode.PriorityByToc"/> by the
-    /// TOC. Otherwise (<see cref="NodeConflictMode.Error"/>) they are a conflict, except with separate tiers: points of
-    /// different tiers that a line end connects to are merged by the TOC in every mode (e.g. a transformer of MS that is a
-    /// source of NS and an NS box at its place); points of the same tier stay a conflict.
+    /// TOC. Otherwise (<see cref="NodeConflictMode.Error"/>) they are a conflict, except with separate tiers: coincident
+    /// points of different tiers are merged by the TOC in every mode, whether or not a line end connects to them (e.g. a
+    /// transformer of MS that is a source of NS and an NS box at its place); points of the same tier stay a conflict.
     /// </summary>
     internal static CoincidentNodesResolver<long, FeatureRef>? NodeConflictResolver(
         NetworkConfig config, Func<NetworkConnectRules?> rules, Func<IReadOnlyList<CoincidentNode<long, FeatureRef>>, int> byToc)

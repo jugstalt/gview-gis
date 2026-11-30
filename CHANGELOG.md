@@ -5,10 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/)
 and this project adheres to [Semantic Versioning](http://semver.org/).
 
-## 9.26.4802
+## 9.26.4901
 
 ## Changed
 
+- WMS over GeoServices: the links of the service page and the capabilities use the Esri spelling
+  `.../MapServer/WMSServer` (the route was and is case insensitive); WMS 1.1.1 and 1.3.0 both work there.
+- Network refresh metadata (Carto, `gView.Cmd network refresh`): faulty validation rules (unknown types in their
+  patterns, unknown tiers) are warnings like on build and are written into `network.json`; before, the refresh
+  stopped on them, so rules could not be edited without a rebuild. Validate still fails until they are fixed.
 - WFS: the request log names the GetFeature type names, the kind of filter (the BBOX itself, `filter`,
   `resourceId=n` or the stored query) and the number of features written (`hits=` for `resultType=hits`).
 - Server UI: the service page shows the description of the service map (map settings in Carto) below the header,
@@ -16,6 +21,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## Fixed
 
+- WMS 1.1.1: GetCapabilities was sent as `text/plain`; it is now `application/vnd.ogc.wms_xml` (`/ogc` and
+  GeoServices `.../MapServer/WMSServer`).
 - WFS: `Transaction`, `LockFeature`, `GetFeatureWithLock` and `GetGmlObject` were answered with the stored query
   list (HTTP 200) instead of `OperationNotSupported` (501), the WFS is read only. `WFSRequest.IsNotSupported` now
   decides it for every version before the operation runs (also `GetPropertyValue`, `CreateStoredQuery`,
@@ -539,7 +546,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   ~1 million edges, ~900 MB JSON) are cut at `Network:MaxResultNodes` too (`exceededLimit`); before only the
   nodes counted.
 - Network build: helper nodes that round to the same tolerance cell get the id of their exact location
-  instead of a counter, so their ids no longer depend on how many came before them (stable between builds).
+  instead of a counter, so their ids no longer depend on how many came before them. Only which of the helper
+  nodes in one cell keeps the cell id still follows the order of the build.
 - OGC API - Features Part 4: `PATCH` accepts a JSON merge patch without `"type": "Feature"` (RFC 7396), as
   QGIS sends it; before, changing attributes or geometries in QGIS failed with 400.
 - GeoServices REST: errors with a status (e.g. 503/504 of network searches) carry it as `code` instead of

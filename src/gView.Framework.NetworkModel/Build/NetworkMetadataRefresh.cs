@@ -12,14 +12,15 @@ namespace gView.Framework.NetworkModel.Build;
 /// </summary>
 public static class NetworkMetadataRefresh
 {
-    /// <summary>Refreshes network.json in the directory; returns the new metadata. Throws when the config, its tiers or its rules are invalid, or there is no network.</summary>
+    /// <summary>Refreshes network.json in the directory; returns the new metadata. Throws when the config or its tiers are invalid, or there is no network; faulty rules are only warnings (validate fails until they are fixed).</summary>
     public static NetworkMetadata Refresh(NetworkConfig config, string directory)
         => Refresh(config, directory, out _);
 
     /// <summary>
     /// Refreshes network.json in the directory; returns the new metadata and, in <paramref name="warnings"/>, the changes
     /// a refresh can't bring into the graph: with separate tiers the sources of a tier decide on build which lines connect
-    /// at their ends, so changed sources need a new build.
+    /// at their ends, so changed sources need a new build. Rule problems are warnings too: like the build, a refresh never stops
+    /// on them (rules are edited without a rebuild), the validate step reports them.
     /// </summary>
     public static NetworkMetadata Refresh(NetworkConfig config, string directory, out List<string> warnings)
     {
@@ -30,12 +31,12 @@ public static class NetworkMetadataRefresh
             ?? throw new FileNotFoundException($"No built network in {directory} ({FileNetworkStore.MetadataFile} missing); build it first.");
 
         var types = metadata.ToTypeRegistry();
-        config.ResolveTiers(types);
-        config.ResolveRules(types);
+        var tiers = config.ResolveTiers(types, checkRules: false);
 
         warnings = config.SeparateTiers || metadata.Types.Any(t => t.Helper)
             ? ChangedTierSources(metadata.Tiers, config.Tiers)
             : [];
+        warnings.AddRange(config.RuleProblems(types, tiers).Select(problem => $"Validation rules: {problem} (validate fails until it is fixed)"));
 
         metadata.SupplySources = config.SupplySources;
         metadata.Customers = config.Customers;

@@ -224,23 +224,22 @@ public class NetworkTierTests : IDisposable
     }
 
     [Fact]
-    public void RefreshMetadata_RejectsRulesWithInvalidPatterns_AndLeavesTheFileAlone()
+    public void RefreshMetadata_RulesWithInvalidPatternsOrTiers_AreWarnings_AndAreWritten()
     {
         Build(tiers: []);
-        var path = Path.Combine(_directory, FileNetworkStore.MetadataFile);
-        var before = File.ReadAllText(path);
         var config = new NetworkConfig
         {
             Tiers = Tiers(),
             Rules = [new NetworkRuleConfig { Id = "Kaputt", Subject = RuleSubject.Node, SubjectTypes = "[*,Gibtsnicht]", CountTypes = "[*,Kabel]", Min = 1 }]
         };
-        var ex = Assert.Throws<InvalidDataException>(() => NetworkMetadataRefresh.Refresh(config, _directory));
-        Assert.Contains("Kaputt", ex.Message);
-        Assert.Equal(before, File.ReadAllText(path));
+        var metadata = NetworkMetadataRefresh.Refresh(config, _directory, out var warnings);
+        Assert.Contains(warnings, w => w.Contains("Kaputt"));
+        Assert.Equal("Kaputt", Assert.Single(metadata.Rules).Id);
 
         config.Rules[0].SubjectTypes = "[*,Kasten]";
         config.Rules[0].Tier = "Unbekannt";
-        Assert.Throws<InvalidDataException>(() => NetworkMetadataRefresh.Refresh(config, _directory));
+        NetworkMetadataRefresh.Refresh(config, _directory, out warnings);
+        Assert.Contains(warnings, w => w.Contains("unknown tier 'Unbekannt'"));
     }
 
     [Fact]

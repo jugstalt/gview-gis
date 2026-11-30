@@ -113,7 +113,7 @@ public class TestMapTests
         var interfaces = ServiceModel("webmerc", "MapServer").TestMapInterfaces().ToArray();
 
         Assert.Equal(new[] { "wms", "wmts", "wfs", "ogcapi", "geoservices", "geojsonservice" }, interfaces.Select(i => i.Key));
-        Assert.Equal("https://gview.example.com/geoservices/rest/services/webmerc/basis/MapServer/WmsServer", interfaces[0].Url);
+        Assert.Equal("https://gview.example.com/geoservices/rest/services/webmerc/basis/MapServer/WMSServer", interfaces[0].Url);
         Assert.Equal("https://gview.example.com/ogc/webmerc@basis", interfaces[1].Url);
         Assert.Equal("https://gview.example.com/ogc/webmerc@basis", interfaces[2].Url);
         Assert.Equal("https://gview.example.com/ogcapi/webmerc/basis", interfaces[3].Url);

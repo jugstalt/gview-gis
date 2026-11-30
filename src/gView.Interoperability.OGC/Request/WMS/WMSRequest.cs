@@ -161,8 +161,8 @@ namespace gView.Interoperability.OGC
             {
                 return new InterpreterCapabilities(new InterpreterCapabilities.Capability[]
                 {
-                    new InterpreterCapabilities.LinkCapability("Recommended: GetCapabilities (GeoServices - with Token)","{server}/geoservices/rest/services/{folder/service}/MapServer/WmsServer?VERSION=1.1.1&SERVICE=WMS&REQUEST=GetCapabilities","1.1.1"),
-                    new InterpreterCapabilities.LinkCapability("Recommended: GetCapabilities (GeoServices - with Token)","{server}/geoservices/rest/services/{folder/service}/MapServer/WmsServer?VERSION=1.3.0&SERVICE=WMS&REQUEST=GetCapabilities","1.3.0") { IsPrimary = true },
+                    new InterpreterCapabilities.LinkCapability("Recommended: GetCapabilities (GeoServices - with Token)","{server}/geoservices/rest/services/{folder/service}/MapServer/WMSServer?VERSION=1.1.1&SERVICE=WMS&REQUEST=GetCapabilities","1.1.1"),
+                    new InterpreterCapabilities.LinkCapability("Recommended: GetCapabilities (GeoServices - with Token)","{server}/geoservices/rest/services/{folder/service}/MapServer/WMSServer?VERSION=1.3.0&SERVICE=WMS&REQUEST=GetCapabilities","1.3.0") { IsPrimary = true },
                     new InterpreterCapabilities.LinkCapability("GetCapabilities (with Basic Auth)","{server}/ogc/{folder@service}?VERSION=1.1.1&SERVICE=WMS&REQUEST=GetCapabilities","1.1.1"),
                     new InterpreterCapabilities.LinkCapability("GetCapabilities (with Basic Auth)","{server}/ogc/{folder@service}?VERSION=1.3.0&SERVICE=WMS&REQUEST=GetCapabilities","1.3.0")
                 });
@@ -376,7 +376,7 @@ namespace gView.Interoperability.OGC
                         ns.Add("xlink", "http://www.w3.org/1999/xlink");
                         XsdSchemaSerializer<gView.Framework.OGC.WMS.Version_1_1_1.WMT_MS_Capabilities> ser = new XsdSchemaSerializer<gView.Framework.OGC.WMS.Version_1_1_1.WMT_MS_Capabilities>();
                         string xml = ser.Serialize(caps, ns);
-                        return (xml, "");
+                        return (xml, "application/vnd.ogc.wms_xml");  // WMS 1.1.1 capabilities media type
 
                         #endregion
 

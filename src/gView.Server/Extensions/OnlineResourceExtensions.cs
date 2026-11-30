@@ -35,7 +35,7 @@ static public class OnlineResourceExtensions
 
         sb.Append("/");
         sb.Append(service);
-        sb.Append("/MapServer/WmsServer");
+        sb.Append("/MapServer/WMSServer");
 
         var token = httpRequest.Query["token"];
         if(!string.IsNullOrEmpty(token))
