@@ -959,6 +959,9 @@ gView Server hardening for internet-facing installations, see
 
 ## Security
 
+- GeoJson services: `.../query/{layerId}` and `.../features/{layerId}` needed no right besides the access to the
+  GeoJson interface (the layer id was taken as the operation): a user with only the right map could query and, on
+  editable layers, insert, update and delete. Now query needs the right query and features the right edit.
 - gView.Server: SQL injection through public service parameters closed.
   - Where clauses from requests (GeoServices `where`, `layerDefs` for export/identify,
     `dynamicLayers[].definitionExpression`, ArcXML `where` of GET_FEATURES and GET_IMAGE layer

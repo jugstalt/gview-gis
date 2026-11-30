@@ -44,8 +44,17 @@ namespace gView.DataSources.MSSqlSpatial.DataSources.Sde.Repo
                 throw new Exception("Can't determine sde db-schema");
             }
 
+            // The geodatabase tables live in the "sde" schema (sde-schema geodatabase)
+            // or in "dbo" (dbo-schema geodatabase). GDB_ITEMS is looked up separately
+            // and falls back to the schema of the sde_* tables.
+            string gdbSchemaName = TableSchemaName("GDB_ITEMS");
+            if (String.IsNullOrWhiteSpace(gdbSchemaName))
+            {
+                gdbSchemaName = sdeSchemaName;
+            }
+
             await DetermineSqlServerVersion();
-            await DetermineSdeVersion();
+            await DetermineSdeVersion(sdeSchemaName);
 
             using (DbConnection connection = providerFactory.CreateConnection())
             {
@@ -108,12 +117,12 @@ namespace gView.DataSources.MSSqlSpatial.DataSources.Sde.Repo
                 // Definitions
                 // [Definition] is an XML with infos about the layer (Domains, ..., M and Z Values)
                 command.CommandText =
-                    """
-                    select 
+                    $"""
+                    select
                       Name,
                       HasM = Definition.exist('//*[local-name()="HasM" and (text()="true" or text()="1")]'),
                       HasZ = Definition.exist('//*[local-name()="HasZ" and (text()="true" or text()="1")]')
-                    from sde.GDB_ITEMS
+                    from [{gdbSchemaName}].GDB_ITEMS
                     """;
                 using (var reader = await command.ExecuteReaderAsync())
                 {
@@ -251,7 +260,7 @@ SELECT @newid ""Next RowID""";
             }
         }
 
-        async private Task DetermineSdeVersion()
+        async private Task DetermineSdeVersion(string sdeSchemaName)
         {
             try
             {
@@ -265,7 +274,7 @@ SELECT @newid ""Next RowID""";
                     using (var command = providerFactory.CreateCommand())
                     {
                         command.Connection = connection;
-                        command.CommandText = "SELECT CAST([MAJOR] AS VARCHAR) + '.' + CAST([MINOR] AS VARCHAR) + '.' + CAST([BUGFIX] AS VARCHAR) AS SDE_Version FROM sde.sde_version;";
+                        command.CommandText = $"SELECT CAST([MAJOR] AS VARCHAR) + '.' + CAST([MINOR] AS VARCHAR) + '.' + CAST([BUGFIX] AS VARCHAR) AS SDE_Version FROM [{sdeSchemaName}].sde_version;";
 
                         var reader = command.ExecuteReader();
                         if (reader.Read())
