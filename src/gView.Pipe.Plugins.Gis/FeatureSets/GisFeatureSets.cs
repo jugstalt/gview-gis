@@ -139,24 +139,91 @@ static internal class GisFeatureSets
         var featureClass = await GisDatasets.FeatureClassAsync(dataset, parameters.FeatureClass);
         var filter = ReadFeaturesNode.CreateFilter(featureClass, parameters, where);
         var srs = ReadFeaturesNode.Project(filter, featureClass, parameters);
-        var progress = new GisProgress(context.Logger, $"read from {featureClass.Name}");
 
+        // the node logs the progress; here only what the data source does, e.g. that it sorts before the first row
+        var started = Environment.TickCount64;
+        context.Logger.LogInformation("Reading {FeatureClass}{Where}{Order}", featureClass.Name,
+            string.IsNullOrWhiteSpace(filter.WhereClause) ? "" : $" where {filter.WhereClause}",
+            string.IsNullOrWhiteSpace(parameters.OrderBy) ? "" : $", sorted by {parameters.OrderBy} (the data source sorts before the first feature)");
         using var cursor = await featureClass.GetFeatures(filter);
         IFeature? feature;
+        var count = 0L;
         while (cursor is not null && (feature = await cursor.NextFeature()) is not null)
         {
-            if ((progress.Count & 1023) == 0)
+            if ((++count & 1023) == 0)
             {
                 cancellationToken.ThrowIfCancellationRequested();
             }
-            progress.Step();
+            if (count == 1 && Environment.TickCount64 - started > 2000)
+            {
+                context.Logger.LogInformation("{FeatureClass}: the first feature came after {Seconds:N1} s", featureClass.Name, (Environment.TickCount64 - started) / 1000.0);
+            }
             yield return GisFeature.FromGView(feature, featureClass, srs);
-            if (parameters.Limit > 0 && progress.Count >= parameters.Limit)
+            if (parameters.Limit > 0 && count >= parameters.Limit)
             {
                 break;
             }
         }
-        progress.Done();
+    }
+
+    /// <summary>
+    /// The number of features of the sets, for the progress of a node: a file set has it, a query set is counted by
+    /// the data source with the same filter (its whole table at once when there is no filter). Null when unknown;
+    /// counting never stops the node.
+    /// </summary>
+    static public async Task<long?> CountAsync(IPipeNodeContext context, IReadOnlyList<PipeItem> sets, CancellationToken cancellationToken)
+    {
+        long total = 0;
+        foreach (var set in sets)
+        {
+            if (Source(set) == "file")
+            {
+                if (set.Json["count"] is not JsonValue value || !value.TryGetValue<long>(out var count))
+                {
+                    return null;
+                }
+                total += count;
+                continue;
+            }
+
+            try
+            {
+                var (parameters, where) = Query(set);
+                var credential = await context.GetCredentialAsync<GisDatasourceCredential>(parameters.CredentialId!, cancellationToken);
+                using var dataset = await GisDatasets.OpenAsync(credential);
+                var featureClass = await GisDatasets.FeatureClassAsync(dataset, parameters.FeatureClass);
+                long count;
+                if (string.IsNullOrWhiteSpace(where) && string.IsNullOrWhiteSpace(parameters.MatchField) && parameters.SpatialFilter == GisSpatialFilter.None)
+                {
+                    count = await featureClass.CountFeatures();
+                }
+                else
+                {
+                    parameters.Output = GisReadOutput.Count;
+                    var filter = ReadFeaturesNode.CreateFilter(featureClass, parameters, where);
+                    count = 0;
+                    using var cursor = await featureClass.GetFeatures(filter);
+                    while (cursor is not null && await cursor.NextFeature() is not null)
+                    {
+                        if ((++count & 4095) == 0)
+                        {
+                            cancellationToken.ThrowIfCancellationRequested();
+                        }
+                    }
+                }
+                if (count < 0)
+                {
+                    return null;
+                }
+                total += parameters.Limit > 0 ? Math.Min(count, parameters.Limit) : count;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                context.Logger.LogDebug(ex, "The features of the set could not be counted");
+                return null;
+            }
+        }
+        return total;
     }
 
     /// <summary>
@@ -173,10 +240,13 @@ static internal class GisFeatureSets
 
         context.Logger.LogInformation("The features come from the data source written to: they are read into the temp folder of the run first");
         await using var writer = await CreateAsync(context, PipeBinaryPlacement.File, cancellationToken);
+        var progress = new GisProgress(context, "read into the temp folder").CountInBackground(input.Items, cancellationToken);
         await foreach (var feature in input.RawFeaturesAsync(cancellationToken: cancellationToken))
         {
+            progress.Step();
             writer.Add(feature);
         }
+        progress.Done();
         return new GisInput(context, [await writer.CompleteAsync(cancellationToken)], isSets: true);
     }
 
@@ -278,31 +348,3 @@ internal sealed class GisInput
     }
 }
 
-/// <summary>Logs how many features a node got through, every 100,000 and at the end.</summary>
-internal sealed class GisProgress
-{
-    public const int Every = 100_000;
-
-    private readonly ILogger _logger;
-    private readonly string _what;
-    private readonly long _started = Environment.TickCount64;
-
-    public GisProgress(ILogger logger, string what)
-    {
-        _logger = logger;
-        _what = what;
-    }
-
-    public long Count { get; private set; }
-
-    public void Step()
-    {
-        if (++Count % Every == 0)
-        {
-            _logger.LogInformation("{Count:N0} features {What}", Count, _what);
-        }
-    }
-
-    public void Done()
-        => _logger.LogInformation("{Count:N0} features {What} in {Seconds:N1} s", Count, _what, (Environment.TickCount64 - _started) / 1000.0);
-}

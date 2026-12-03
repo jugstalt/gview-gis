@@ -208,7 +208,7 @@ public sealed class WriteFeaturesNode : IPipeNode<WriteFeaturesParameters>, IPip
         WriteFeaturesParameters parameters, int batchSize, CancellationToken cancellationToken)
     {
         input = await GisFeatureSets.DetachAsync(context, input, parameters.CredentialId, cancellationToken);
-        var progress = new GisProgress(context.Logger, $"written to {featureClass.Name}");
+        var progress = new GisProgress(context, $"written to {featureClass.Name}").CountInBackground(input.Items, cancellationToken);
         await using var errors = parameters.OnError == GisWriteOnError.SkipItem ? await GisFeatureSets.CreateAsync(context, cancellationToken: cancellationToken) : null;
         long written = 0, failed = 0;
         var chunk = new List<WriteEntry>(batchSize);

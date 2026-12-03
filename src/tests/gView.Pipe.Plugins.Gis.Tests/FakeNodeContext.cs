@@ -52,6 +52,11 @@ internal sealed class FakeNodeContext(object parameters, IReadOnlyDictionary<str
     public IPipeBinaryStore BinaryStore { get; init; } = new TestBinaryStore();
     public Task<PipeExecution> ExecuteWorkflowAsync(string workflowId, IReadOnlyList<PipeItem> items, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     public ILogger Logger => NullLogger.Instance;
+
+    /// <summary>What the node reported, unthrottled.</summary>
+    public List<PipeNodeProgress> Reports { get; } = new();
+
+    public void ReportProgress(PipeNodeProgress progress) => Reports.Add(progress);
     public IServiceProvider Services => throw new NotSupportedException();
 
     static public async Task<List<JsonObject>> RunAsync(IPipeNode node, object parameters, Dictionary<string, object> credentials, params JsonObject[] input)

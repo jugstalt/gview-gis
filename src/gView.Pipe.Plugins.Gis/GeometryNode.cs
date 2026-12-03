@@ -171,7 +171,7 @@ public sealed class GeometryNode : IPipeNode<GeometryParameters>
         var perFeature = GisExpressions.HasExpressions(context.RawParameters);
         var geometryInItem = perFeature && GisExpressions.MentionsGeometry(context.RawParameters);
         var fixedParameters = perFeature ? null : context.GetParameters<GeometryParameters>();
-        var progress = new GisProgress(context.Logger, "processed");
+        var progress = new GisProgress(context, "processed").CountInBackground(input.Items, cancellationToken);
 
         await using var writer = await GisFeatureSets.CreateAsync(context, cancellationToken: cancellationToken);
         var index = 0;

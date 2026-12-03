@@ -175,6 +175,26 @@ public sealed class FeatureSetTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Progress_counts_the_features_and_tells_the_share_once_counted()
+    {
+        var context = new FakeNodeContext(new { }, new Dictionary<string, IReadOnlyList<JsonObject>>(), _credentials) { BinaryStore = _store };
+        var progress = new GisProgress(context, "dissolved") { Detail = () => "2 group(s)" };
+        for (var i = 0; i < 3; i++)
+        {
+            progress.Step();
+        }
+        Assert.StartsWith("3 features dissolved", progress.Text);
+
+        progress.Total = await GisFeatureSets.CountAsync(context, [await ReadSetAsync()], CancellationToken.None);
+        progress.Phase("Uniting the last group");
+
+        Assert.Equal(5, progress.Total);
+        Assert.Matches(@"^3 of 5 \(60 %\) features dissolved, .*/s, 2 group\(s\) - Uniting the last group$", progress.Text);
+        // the node in the editor gets the numbers and, as text, the detail and the phase
+        Assert.Equal(new PipeNodeProgress(3, 5, "2 group(s) · Uniting the last group"), context.Reports[^1]);
+    }
+
+    [Fact]
     public void Sorted_dissolve_notices_a_group_that_comes_again()
     {
         var dissolve = new GisDissolve(["landuse"], [], null);

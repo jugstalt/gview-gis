@@ -245,7 +245,7 @@ public sealed class SpatialJoinNode : IPipeNode<SpatialJoinParameters>
         if (mainInput.IsSets)
         {
             // feature by feature from set to set (gView ADR 0006)
-            var progress = new GisProgress(context.Logger, "joined");
+            var progress = new GisProgress(context, "joined").CountInBackground(main, cancellationToken);
             await using var writer = await GisFeatureSets.CreateAsync(context, cancellationToken: cancellationToken);
             await foreach (var (item, geometry) in mainInput.FeaturesAsync(cancellationToken: cancellationToken))
             {

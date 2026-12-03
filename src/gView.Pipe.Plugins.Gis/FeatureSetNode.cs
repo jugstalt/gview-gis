@@ -65,10 +65,13 @@ public sealed class FeatureSetNode : IPipeNode<FeatureSetParameters>
                 }
                 await using (var writer = await GisFeatureSets.CreateAsync(context, placement, cancellationToken))
                 {
+                    var progress = new GisProgress(context, "cached").CountInBackground(input.Items, cancellationToken);
                     await foreach (var feature in input.RawFeaturesAsync(cancellationToken: cancellationToken))
                     {
+                        progress.Step();
                         writer.Add(feature);
                     }
+                    progress.Done();
                     context.Logger.LogInformation("{Count:N0} features cached in the {Place}", writer.Count, parameters.KeepIn == GisFeatureSetKeepIn.Memory ? "memory" : "temp folder");
                     return PipeNodeResult.FromMain([await writer.CompleteAsync(cancellationToken)]);
                 }

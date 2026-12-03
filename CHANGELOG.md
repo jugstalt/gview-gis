@@ -24,6 +24,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   same data source into the temp folder first. 250,000 polygons Read → Dissolve → Write: 33 s and 160 MB instead of
   195 s and 6.3 GB, one million 93 s and 220 MB; needs gView.Pipe.Abstraction with `IPipeBinaryStore.CreateAsync` (gview-pipe ADR 0047); tests
   and `FeatureSetBenchmark`.
+- gView.Pipe plugin: progress of the feature set nodes, on the node in the editor (gview-pipe ADR 0048) and in the
+  log every 10 seconds and at every step: count, share of the total (counted by the data source meanwhile), rate,
+  groups and what the node does, e.g. waiting for the data source to sort.
 
 ## Changed
 

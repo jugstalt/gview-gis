@@ -114,7 +114,7 @@ public sealed class SpatialAggregateNode : IPipeNode<SpatialAggregateParameters>
         }
 
         var features = new List<(PipeItem Item, IGeometry2D Geometry)>();
-        var progress = new GisProgress(context.Logger, "collected");
+        var progress = new GisProgress(context, "collected").CountInBackground(input.Items, cancellationToken);
         await foreach (var (item, geometry) in input.FeaturesAsync(cancellationToken: cancellationToken))
         {
             progress.Step();
@@ -124,6 +124,7 @@ public sealed class SpatialAggregateNode : IPipeNode<SpatialAggregateParameters>
             }
         }
         progress.Done();
+        progress.Phase($"Computing {parameters.Operation} of {features.Count:N0} geometries");
 
         await using var writer = await GisFeatureSets.CreateAsync(context, cancellationToken: cancellationToken);
         foreach (var (geometry, properties) in Compute(features, parameters, srs, context))
@@ -149,12 +150,18 @@ public sealed class SpatialAggregateNode : IPipeNode<SpatialAggregateParameters>
         while (true)
         {
             var dissolve = new GisDissolve(groupBy, aggregates, srs);
-            var progress = new GisProgress(context.Logger, "dissolved");
             await using var writer = await GisFeatureSets.CreateAsync(context, cancellationToken: cancellationToken);
+            var progress = new GisProgress(context, "dissolved").CountInBackground(input.Items, cancellationToken);
+            progress.Detail = () => sorted ? $"group {dissolve.Groups:N0}, {writer.Count:N0} done" : $"{dissolve.Groups:N0} group(s)";
+            progress.Phase(sorted ? $"Waiting for the data source to sort by {string.Join(", ", groupBy)}" : "Reading the features");
             try
             {
                 await foreach (var feature in input.RawFeaturesAsync(sorted ? groupBy : null, cancellationToken))
                 {
+                    if (progress.Count == 0)
+                    {
+                        progress.Phase("Uniting the geometries group by group");
+                    }
                     progress.Step();
                     if (!sorted)
                     {
@@ -173,6 +180,7 @@ public sealed class SpatialAggregateNode : IPipeNode<SpatialAggregateParameters>
                 continue;
             }
 
+            progress.Phase(sorted ? "Uniting the last group" : $"Uniting the {dissolve.Groups:N0} group(s)");
             foreach (var feature in dissolve.Finish())
             {
                 writer.Add(feature);
