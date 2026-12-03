@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   same data source into the temp folder first. 250,000 polygons Read → Dissolve → Write: 33 s and 160 MB instead of
   195 s and 6.3 GB, one million 93 s and 220 MB; needs gView.Pipe.Abstraction with `IPipeBinaryStore.CreateAsync` (gview-pipe ADR 0047); tests
   and `FeatureSetBenchmark`.
+- gView.Pipe plugin: dissolve of millions of polygons ([ADR 0007](docs/adr/0007-dissolve-of-millions.md)): per group
+  in Morton order, in blocks of 1,000 on all processors (*Threads*, Advanced) and then 16 results at a time, with one
+  grid, so borders shared by neighbours cancel in SpatialNET before the overlay. The land use of a cadastre (3.1
+  million polygons, 26 groups) in 14 minutes instead of more than four hours; needs SpatialNET 0.10.0-preview.10.
 - gView.Pipe plugin: progress of the feature set nodes, on the node in the editor (gview-pipe ADR 0048) and in the
   log every 10 seconds and at every step: count, share of the total (counted by the data source meanwhile), rate,
   groups and what the node does, e.g. waiting for the data source to sort.

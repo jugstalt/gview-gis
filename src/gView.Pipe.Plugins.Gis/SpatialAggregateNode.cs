@@ -51,6 +51,11 @@ public sealed class SpatialAggregateParameters
         Description = "Output property → function, e.g. lines → count, total → sum(length); functions count, sum, min, max, avg, first, list. id is the object id of the item, e.g. min(id)")]
     public Dictionary<string, string> Aggregates { get; set; } = new();
 
+    [PipeParameter(Label = "Threads", Order = 7, Expressions = false, Advanced = true, ShowWhen = nameof(Operation), ShowWhenValues = ["dissolve"],
+        Description = "Unions a dissolve of a feature set runs at the same time, e.g. 4 to leave cores to others; 0 uses all processors")]
+    [Range(0, 256)]
+    public int Threads { get; set; }
+
     [PipeParameter(Label = "Edge length ratio", Order = 4, Expressions = false, ShowWhen = nameof(Operation), ShowWhenValues = ["concaveHull"],
         Description = "Between 0 and 1: 1 is the convex hull, smaller values follow the shape more closely, e.g. 0.3")]
     [Range(0.0, 1.0)]
@@ -149,25 +154,26 @@ public sealed class SpatialAggregateNode : IPipeNode<SpatialAggregateParameters>
         var sorted = input.Items.Count == 1 && await GisFeatureSets.CanOrderAsync(context, input.Items[0], groupBy, cancellationToken);
         while (true)
         {
-            var dissolve = new GisDissolve(groupBy, aggregates, srs);
+            var dissolve = new GisDissolve(groupBy, aggregates, srs, parameters.Threads);
             await using var writer = await GisFeatureSets.CreateAsync(context, cancellationToken: cancellationToken);
             var progress = new GisProgress(context, "dissolved").CountInBackground(input.Items, cancellationToken);
             progress.Detail = () => sorted ? $"group {dissolve.Groups:N0}, {writer.Count:N0} done" : $"{dissolve.Groups:N0} group(s)";
             progress.Phase(sorted ? $"Waiting for the data source to sort by {string.Join(", ", groupBy)}" : "Reading the features");
+            dissolve.Uniting = progress.Phase;
             try
             {
                 await foreach (var feature in input.RawFeaturesAsync(sorted ? groupBy : null, cancellationToken))
                 {
                     if (progress.Count == 0)
                     {
-                        progress.Phase("Uniting the geometries group by group");
+                        progress.Phase(sorted ? "Reading group by group" : "Reading the features");
                     }
                     progress.Step();
                     if (!sorted)
                     {
-                        dissolve.Add(feature.Properties, feature.Id, feature.Geometry());
+                        dissolve.Add(feature.Properties, feature.Id, feature.Wkb);
                     }
-                    else if (dissolve.AddSorted(feature.Properties, feature.Id, feature.Geometry()) is { } ended)
+                    else if (dissolve.AddSorted(feature.Properties, feature.Id, feature.Wkb) is { } ended)
                     {
                         writer.Add(ended);
                     }

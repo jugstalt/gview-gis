@@ -5,45 +5,60 @@ using System.Text.Json.Nodes;
 namespace gView.Pipe.Plugins.Gis.FeatureSets;
 
 /// <summary>
-/// Dissolve over a feature set, feature by feature (gView ADR 0006). Each group keeps its aggregates, a block of
-/// geometries and the unions of the blocks before; a full block is united at once. So the memory holds the results
-/// and the open blocks, never all input geometries. When the features come sorted by the group fields, a group ends
-/// when the next one starts and goes out right away.
+/// Dissolve over a feature set, feature by feature (gView ADR 0006, 0007). Each group keeps its aggregates and the WKB
+/// of its geometries with a key along a Morton curve of their centres. A group is united when it ends (sorted input),
+/// at the end, or early when the buffered WKB of all groups passes <see cref="MaxBufferedBytes"/>: sorted by the key,
+/// so neighbours meet, in blocks of <see cref="BlockSize"/> and then <see cref="Fanout"/> results at a time, on all threads. All
+/// unions use one grid, so the borders the blocks share cancel in SpatialNET before the overlay (SpatialNET ADR 0056).
 /// </summary>
 internal sealed class GisDissolve
 {
-    /// <summary>Geometries united at once; also the number of block unions united again.</summary>
+    /// <summary>Geometries united in one call at the first level.</summary>
     public const int BlockSize = 1000;
 
-    /// <summary>Geometries in the open blocks of all groups before the blocks are united early.</summary>
-    public const int MaxBuffered = 100_000;
+    /// <summary>Results united in one call at the levels above.</summary>
+    public const int Fanout = 16;
+
+    /// <summary>WKB of all groups held before the largest group is united early.</summary>
+    public const long MaxBufferedBytes = 512L * 1024 * 1024;
 
     private readonly IReadOnlyList<string> _groupBy;
     private readonly IReadOnlyList<(string Name, string Function, string? Field)> _aggregates;
     private readonly int? _srs;
+    private readonly int _threads;
     private readonly Dictionary<string, Group> _groups = new();
     private readonly HashSet<string> _closed = new();
     private Group? _current;
     private long _buffered;
+    private MortonFrame? _frame;
+    private double? _gridSize;
 
-    public GisDissolve(IReadOnlyList<string> groupBy, IReadOnlyList<(string Name, string Function, string? Field)> aggregates, int? srs)
+    /// <param name="threads">Unions at the same time; 0 takes the number of processors.</param>
+    public GisDissolve(IReadOnlyList<string> groupBy, IReadOnlyList<(string Name, string Function, string? Field)> aggregates, int? srs, int threads = 0)
     {
         _groupBy = groupBy;
         _aggregates = aggregates;
         _srs = srs;
+        _threads = threads > 0 ? threads : Environment.ProcessorCount;
     }
 
     public int Groups { get; private set; }
 
+    /// <summary>Told when a group is united, e.g. "Uniting 761,167 geometries of Wald".</summary>
+    public Action<string>? Uniting { get; set; }
+
+    /// <summary>Told about every level of the cascade, for measurements.</summary>
+    public Action<string>? Diagnostics { get; set; }
+
     /// <summary>Adds a feature in any order; the groups come out with <see cref="Finish"/>.</summary>
-    public void Add(JsonObject properties, JsonNode? id, IGeometry2D? geometry)
+    public void Add(JsonObject properties, JsonNode? id, byte[]? wkb)
     {
         var key = Key(properties, id);
         if (!_groups.TryGetValue(key, out var group))
         {
-            _groups[key] = group = NewGroup(properties, id);
+            _groups[key] = group = NewGroup(properties, id, key);
         }
-        Add(group, properties, id, geometry);
+        Add(group, properties, id, wkb);
     }
 
     /// <summary>
@@ -51,7 +66,7 @@ internal sealed class GisDissolve
     /// A group that comes again after it ended means the source sorts differently than the values compare
     /// (e.g. without case): <see cref="OutOfOrderException"/>.
     /// </summary>
-    public GisFeature? AddSorted(JsonObject properties, JsonNode? id, IGeometry2D? geometry)
+    public GisFeature? AddSorted(JsonObject properties, JsonNode? id, byte[]? wkb)
     {
         var key = Key(properties, id);
         GisFeature? ended = null;
@@ -66,10 +81,9 @@ internal sealed class GisDissolve
                 _closed.Add(_current.Key);
                 ended = Result(_current);
             }
-            _current = NewGroup(properties, id);
-            _current.Key = key;
+            _current = NewGroup(properties, id, key);
         }
-        Add(_current, properties, id, geometry);
+        Add(_current, properties, id, wkb);
         return ended;
     }
 
@@ -98,10 +112,10 @@ internal sealed class GisDissolve
     private string Key(JsonObject properties, JsonNode? id)
         => string.Join("\u001f", _groupBy.Select(g => Value(properties, id, g)?.ToJsonString() ?? "null"));
 
-    private Group NewGroup(JsonObject properties, JsonNode? id)
+    private Group NewGroup(JsonObject properties, JsonNode? id, string key)
     {
         Groups++;
-        var group = new Group { Aggregates = _aggregates.Select(a => new Accumulator(a.Function, a.Field)).ToArray() };
+        var group = new Group { Key = key, Aggregates = _aggregates.Select(a => new Accumulator(a.Function, a.Field)).ToArray() };
         foreach (var field in _groupBy)
         {
             group.Properties[field] = Value(properties, id, field)?.DeepClone();
@@ -109,57 +123,107 @@ internal sealed class GisDissolve
         return group;
     }
 
-    private void Add(Group group, JsonObject properties, JsonNode? id, IGeometry2D? geometry)
+    private void Add(Group group, JsonObject properties, JsonNode? id, byte[]? wkb)
     {
         foreach (var aggregate in group.Aggregates)
         {
             aggregate.Add(aggregate.Field is null ? null : Value(properties, id, aggregate.Field));
         }
-        if (geometry is null)
+        if (wkb is null || wkb.Length == 0)
         {
             return;
         }
 
-        group.Block.Add(geometry);
-        _buffered++;
-        if (group.Block.Count >= BlockSize)
+        double minX = double.PositiveInfinity, minY = double.PositiveInfinity, maxX = double.NegativeInfinity, maxY = double.NegativeInfinity;
+        GisFeatureFile.WkbBounds.Extend(wkb, ref minX, ref minY, ref maxX, ref maxY);
+        if (!double.IsFinite(minX))
         {
-            Flush(group);
+            return;   // an empty geometry
         }
-        else if (_buffered > MaxBuffered)
+        _frame ??= new MortonFrame(minX, minY, maxX, maxY);
+        // one grid for every union of this dissolve, so the borders of the blocks match exactly
+        _gridSize ??= GridSize(Math.Max(Math.Max(Math.Abs(minX), Math.Abs(maxX)), Math.Max(Math.Abs(minY), Math.Abs(maxY))));
+
+        group.Pending.Add((_frame.Key((minX + maxX) / 2, (minY + maxY) / 2), wkb));
+        group.PendingBytes += wkb.Length;
+        _buffered += wkb.Length;
+        if (_buffered > MaxBufferedBytes)
         {
-            // many groups with open blocks: unite them all early
-            foreach (var other in _groups.Values.Where(g => g.Block.Count > 1))
-            {
-                Flush(other);
-            }
-            if (_current is { Block.Count: > 1 })
-            {
-                Flush(_current);
-            }
+            // the memory is full: unite the group holding most
+            var largest = _groups.Values.Append(_current).OfType<Group>().MaxBy(g => g.PendingBytes)!;
+            Unite(largest);
         }
     }
 
-    private void Flush(Group group)
+    /// <summary>Unites the pending geometries of a group into one more partial result.</summary>
+    private void Unite(Group group)
     {
-        _buffered -= group.Block.Count;
-        group.Partials.Add(group.Block.UnionAll(factory: GisSpatial.Factory));
-        group.Block.Clear();
-        if (group.Partials.Count >= BlockSize)
+        if (group.Pending.Count == 0)
         {
-            var united = group.Partials.UnionAll(factory: GisSpatial.Factory);
-            group.Partials.Clear();
+            return;
+        }
+        var label = string.Join(", ", group.Properties.Select(p => p.Value?.ToString()).Where(v => !string.IsNullOrEmpty(v)));
+        Uniting?.Invoke($"Uniting {group.Pending.Count:N0} geometries" + (label.Length > 0 ? $" of {label}" : ""));
+
+        // neighbours one after the other: their shared borders cancel already in the first blocks
+        group.Pending.Sort((a, b) => a.Key.CompareTo(b.Key));
+        var wkbs = group.Pending.Select(p => p.Wkb).ToArray();
+        _buffered -= group.PendingBytes;
+        group.Pending.Clear();
+        group.PendingBytes = 0;
+
+        var level = Parallel(Enumerable.Range(0, (wkbs.Length + BlockSize - 1) / BlockSize).ToArray(), block =>
+        {
+            var geometries = new List<IGeometry2D>(BlockSize);
+            for (var i = block * BlockSize; i < Math.Min(wkbs.Length, (block + 1) * BlockSize); i++)
+            {
+                if (new GisFeature { Wkb = wkbs[i] }.Geometry() is { } geometry)
+                {
+                    geometries.Add(geometry);
+                }
+            }
+            return geometries.Count == 0 ? null : geometries.UnionAll(factory: GisSpatial.Factory, gridSize: _gridSize);
+        });
+        if (Cascade(level) is { } united)
+        {
             group.Partials.Add(united);
         }
+        if (group.Partials.Count >= Fanout)
+        {
+            // united early several times: keep one result, not many
+            group.Partials = Cascade(group.Partials) is { } merged ? [merged] : [];
+        }
+    }
+
+    /// <summary>Unites results <see cref="Fanout"/> at a time, level by level, keeping neighbours together; null for none.</summary>
+    private IGeometry2D? Cascade(List<IGeometry2D> level)
+    {
+        while (level.Count > 1)
+        {
+            Diagnostics?.Invoke($"level of {level.Count:N0} results, {level.Sum(g => GisFeature.ToWkb(g)?.Length ?? 0) / 1024:N0} KB");
+            var current = level;
+            level = Parallel(Enumerable.Range(0, (current.Count + Fanout - 1) / Fanout).ToArray(), chunk =>
+            {
+                var members = current.Skip(chunk * Fanout).Take(Fanout).ToList();
+                return members.Count == 1 ? members[0] : members.UnionAll(factory: GisSpatial.Factory, gridSize: _gridSize);
+            });
+        }
+        return level.Count == 0 ? null : level[0];
+    }
+
+    private List<IGeometry2D> Parallel(int[] work, Func<int, IGeometry2D?> unite)
+    {
+        var results = new IGeometry2D?[work.Length];
+        System.Threading.Tasks.Parallel.For(0, work.Length, new ParallelOptions { MaxDegreeOfParallelism = _threads }, i => results[i] = unite(work[i]));
+        return results.Where(r => r is not null && !GisSpatial.IsEmpty(r)).Cast<IGeometry2D>().ToList();
     }
 
     private GisFeature? Result(Group group)
     {
-        _buffered -= group.Block.Count;
-        var all = group.Partials.Concat(group.Block).ToList();
+        Unite(group);
+        var geometry = Cascade(group.Partials);
         group.Partials.Clear();
-        group.Block.Clear();
-        if (all.Count == 0)
+        if (geometry is null || GisSpatial.IsEmpty(geometry))
         {
             return null;   // as with items: a group without geometry is left out
         }
@@ -169,8 +233,17 @@ internal sealed class GisDissolve
         {
             properties[_aggregates[i].Name] = group.Aggregates[i].Result();
         }
-        var geometry = all.UnionAll(factory: GisSpatial.Factory);
-        return GisSpatial.IsEmpty(geometry) ? null : new GisFeature { Properties = properties, Srs = _srs, Wkb = GisFeature.ToWkb(geometry) };
+        return new GisFeature { Properties = properties, Srs = _srs, Wkb = GisFeature.ToWkb(geometry) };
+    }
+
+    /// <summary>
+    /// The grid of SpatialNET's automatic choice (about 12 significant digits) for coordinates ten times as large as
+    /// the first ones, so it holds for all features of the run.
+    /// </summary>
+    static internal double GridSize(double maxAbs)
+    {
+        var exponent = (int)Math.Floor(Math.Log10(Math.Max(maxAbs * 10, 1e-3) * 1e-12));
+        return Math.Pow(10, exponent);
     }
 
     // a property; "id" is the object id when there is no property of that name
@@ -179,11 +252,46 @@ internal sealed class GisDissolve
 
     private sealed class Group
     {
-        public string Key { get; set; } = "";
+        public string Key { get; init; } = "";
         public JsonObject Properties { get; } = new();
         public Accumulator[] Aggregates { get; init; } = [];
-        public List<IGeometry2D> Block { get; } = new();
-        public List<IGeometry2D> Partials { get; } = new();
+        public List<(ulong Key, byte[] Wkb)> Pending { get; } = new();
+        public long PendingBytes { get; set; }
+        public List<IGeometry2D> Partials { get; set; } = new();
+    }
+
+    /// <summary>
+    /// Morton keys on a grid of cells the size of the first feature, around the first feature: no extent needed in
+    /// advance; 2^31 cells to each side.
+    /// </summary>
+    private sealed class MortonFrame
+    {
+        private readonly double _originX, _originY, _cell;
+
+        public MortonFrame(double minX, double minY, double maxX, double maxY)
+        {
+            _originX = (minX + maxX) / 2;
+            _originY = (minY + maxY) / 2;
+            var size = Math.Max(maxX - minX, maxY - minY);
+            _cell = size > 0 && double.IsFinite(size) ? size : 1;
+        }
+
+        public ulong Key(double x, double y) => Interleave(Cell(x, _originX)) | Interleave(Cell(y, _originY)) << 1;
+
+        private uint Cell(double value, double origin)
+            => (uint)Math.Clamp(Math.Floor((value - origin) / _cell) + int.MaxValue, 0, uint.MaxValue);
+
+        // spreads the 32 bits of v to the even bits of the result
+        static private ulong Interleave(uint v)
+        {
+            ulong x = v;
+            x = (x | (x << 16)) & 0x0000FFFF0000FFFFUL;
+            x = (x | (x << 8)) & 0x00FF00FF00FF00FFUL;
+            x = (x | (x << 4)) & 0x0F0F0F0F0F0F0F0FUL;
+            x = (x | (x << 2)) & 0x3333333333333333UL;
+            x = (x | (x << 1)) & 0x5555555555555555UL;
+            return x;
+        }
     }
 
     /// <summary>count, sum, min, max, avg, first or list of a field, value by value.</summary>

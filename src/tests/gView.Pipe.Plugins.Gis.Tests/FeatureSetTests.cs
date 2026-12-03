@@ -165,7 +165,7 @@ public sealed class FeatureSetTests : IAsyncLifetime
     public void Dissolve_aggregates_values_feature_by_feature()
     {
         var dissolve = new GisDissolve(["landuse"], [("n", "count", null), ("total", "sum", "value"), ("all", "list", "value"), ("low", "min", "value")], null);
-        var square = GisSpatial.Geometry(Square("x", "x", 0, 0)["geometry"]);
+        var square = GisFeature.ToWkb(GisSpatial.Geometry(Square("x", "x", 0, 0)["geometry"]));
         dissolve.Add(new JsonObject { ["landuse"] = "a", ["value"] = JsonValue.Create(400L) }, 1, square);
         dissolve.Add(new JsonObject { ["landuse"] = "a", ["value"] = 500 }, 2, square);
 
@@ -212,7 +212,7 @@ public sealed class FeatureSetTests : IAsyncLifetime
         // 2,500 squares side by side: more than two blocks
         for (var i = 0; i < 2500; i++)
         {
-            var square = GisSpatial.Geometry(Square("x", "x", i * 10, 0)["geometry"]);
+            var square = GisFeature.ToWkb(GisSpatial.Geometry(Square("x", "x", i * 10, 0)["geometry"]));
             dissolve.Add(new JsonObject(), i, square);
         }
 
