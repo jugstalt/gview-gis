@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <Import Project="..\..\gView.Pipe.Plugins.Gis\GViewPipePackages.props" />
+
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -14,8 +16,8 @@
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
-    <!-- the plugin excludes the contracts at run time; in the tests they come from here (source: nuget.config) -->
-    <PackageReference Include="gView.Pipe.Abstraction" Version="0.1.0" />
+    <!-- the plugin excludes the contracts at run time; in the tests they come from here (source: GViewPipePackages.props) -->
+    <PackageReference Include="gView.Pipe.Abstraction" Version="$(GViewPipeAbstractionVersion)" />
   </ItemGroup>
 
   <ItemGroup>

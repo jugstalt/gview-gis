@@ -30,7 +30,7 @@ public sealed class CopyFeatureClassParameters
     [PipeParameter(Label = "Source data source", Order = 1, Expressions = false, Description = "gView Datasource credential the features come from")]
     public string? SourceCredentialId { get; set; }
 
-    [Required, PipeOptions(Refreshable = true), PipeParameter(Label = "Source feature class", Order = 2, Expressions = false,
+    [Required, PipeOptions(Refreshable = true, AllowCustomValue = true), PipeParameter(Label = "Source feature class", Order = 2, Expressions = false,
         Description = "Feature class to copy, one of the source data source")]
     public string SourceFeatureClass { get; set; } = "";
 
@@ -38,6 +38,7 @@ public sealed class CopyFeatureClassParameters
     [PipeParameter(Label = "Target data source", Order = 3, Expressions = false, Description = "gView Datasource credential the features go to; may be the same")]
     public string? TargetCredentialId { get; set; }
 
+    [PipeOptions(Refreshable = true, AllowCustomValue = true)]
     [PipeParameter(Label = "Target feature class", Order = 4, Expressions = false, Placeholder = "lv_lines_copy",
         Description = "Name of the target feature class; empty takes the name of the source")]
     public string TargetFeatureClass { get; set; } = "";
@@ -85,8 +86,19 @@ public sealed class CopyFeatureClassParameters
                   + "The features go from one data source to the other without passing through the workflow, so it suits volumes too large for items. "
                   + "Needs Allow schema changes in the credential of the target to create or replace it.")]
 [PipeNodeExamples]
-public sealed class CopyFeatureClassNode : IPipeNode<CopyFeatureClassParameters>, IPipeParameterOptions
+public sealed class CopyFeatureClassNode : IPipeNode<CopyFeatureClassParameters>, IPipeParameterOptions, IPipeNodeTitle
 {
+    // e.g. "lv_lines → lv_lines_copy (Replace)"
+    public string? GetTitle(JsonObject parameters)
+    {
+        if (GisNodeTitles.Text(parameters["sourceFeatureClass"]) is not { } source)
+        {
+            return null;
+        }
+        var target = GisNodeTitles.Text(parameters["targetFeatureClass"]) ?? source;
+        return $"{source} → {target} ({GisNodeTitles.Label(parameters, "mode", GisCopyMode.Create)})";
+    }
+
     private readonly IServiceProvider? _services;
 
     public CopyFeatureClassNode() { }
@@ -95,7 +107,9 @@ public sealed class CopyFeatureClassNode : IPipeNode<CopyFeatureClassParameters>
     public CopyFeatureClassNode(IServiceProvider services) { _services = services; }
 
     public Task<IReadOnlyList<PipeParameterOption>> GetOptionsAsync(string parameter, JsonObject parameters, bool refresh, CancellationToken cancellationToken)
-        => GisFeatureClassOptions.GetAsync(_services, parameter, parameters, "sourceFeatureClass", "sourceCredentialId", cancellationToken);
+        => parameter.Equals("targetFeatureClass", StringComparison.OrdinalIgnoreCase)
+            ? GisFeatureClassOptions.GetAsync(_services, parameter, parameters, "targetFeatureClass", "targetCredentialId", cancellationToken)
+            : GisFeatureClassOptions.GetAsync(_services, parameter, parameters, "sourceFeatureClass", "sourceCredentialId", cancellationToken);
 
     public async Task<PipeNodeResult> ExecuteAsync(IPipeNodeContext context, CancellationToken cancellationToken)
     {

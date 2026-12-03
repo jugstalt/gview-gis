@@ -65,7 +65,7 @@ public sealed class WriteFeaturesParameters
     [PipeParameter(Label = "Data source", Order = 1, Expressions = false, Description = "gView Datasource credential, e.g. the PostGIS database of the grid")]
     public string? CredentialId { get; set; }
 
-    [Required, PipeOptions(Refreshable = true), PipeParameter(Label = "Feature class", Order = 2, Expressions = false,
+    [Required, PipeOptions(Refreshable = true, AllowCustomValue = true), PipeParameter(Label = "Feature class", Order = 2, Expressions = false,
         Description = "Feature class (table) to write, one of the data source")]
     public string FeatureClass { get; set; } = "";
 
@@ -118,8 +118,12 @@ public sealed class WriteFeaturesParameters
     Description = "Writes GeoJSON items as features into a gView data source (PostGIS, SDE, shape files, …): "
                   + "insert, update, upsert or delete by a key field, or fixed values for all features of a where clause. Geometries are projected into the coordinate system of the feature class.")]
 [PipeNodeExamples]
-public sealed class WriteFeaturesNode : IPipeNode<WriteFeaturesParameters>, IPipeParameterOptions, IPipeDynamicPorts
+public sealed class WriteFeaturesNode : IPipeNode<WriteFeaturesParameters>, IPipeParameterOptions, IPipeDynamicPorts, IPipeNodeTitle
 {
+    // e.g. "lv_lines (Update)"
+    public string? GetTitle(JsonObject parameters)
+        => GisNodeTitles.Of(parameters, "featureClass", GisNodeTitles.Label(parameters, "mode", GisWriteMode.Insert));
+
     private readonly IServiceProvider? _services;
 
     public WriteFeaturesNode() { }

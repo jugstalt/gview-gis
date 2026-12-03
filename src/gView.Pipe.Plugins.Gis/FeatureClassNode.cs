@@ -49,6 +49,7 @@ public sealed class FeatureClassParameters
     [PipeParameter(Label = "Operation", Order = 2, Expressions = false, Description = "What to do with the feature class")]
     public GisFeatureClassOperation Operation { get; set; } = GisFeatureClassOperation.Describe;
 
+    [PipeOptions(Refreshable = true, AllowCustomValue = true)]
     [PipeParameter(Label = "Feature class", Order = 3, Placeholder = "lv_lines",
         ShowWhen = nameof(Operation), ShowWhenValues = ["describe", "create", "createIfNotExists", "truncate", "delete"],
         Description = "Name of the feature class, e.g. lv_lines_test; for Create, empty takes the name of the schema")]
@@ -81,8 +82,28 @@ public sealed class FeatureClassParameters
     Description = "Lists, describes, creates, truncates and deletes feature classes of a gView data source. "
                   + "Describe and Create pass the schema as item, so a feature class can be copied to another data source.")]
 [PipeNodeExamples]
-public sealed class FeatureClassNode : IPipeNode<FeatureClassParameters>
+public sealed class FeatureClassNode : IPipeNode<FeatureClassParameters>, IPipeParameterOptions, IPipeNodeTitle
 {
+    private readonly IServiceProvider? _services;
+
+    public FeatureClassNode() { }
+
+    /// <summary>The services let the editor list the feature classes of the selected data source.</summary>
+    public FeatureClassNode(IServiceProvider services) { _services = services; }
+
+    // the existing feature classes as suggestions; a new name can be typed too
+    public Task<IReadOnlyList<PipeParameterOption>> GetOptionsAsync(string parameter, JsonObject parameters, bool refresh, CancellationToken cancellationToken)
+        => GisFeatureClassOptions.GetAsync(_services, parameter, parameters, "featureClass", "credentialId", cancellationToken);
+
+    // e.g. "BEN_DISSOLVED (Create if not exists)"; List has no feature class
+    public string? GetTitle(JsonObject parameters)
+    {
+        var operation = GisNodeTitles.Label(parameters, "operation", GisFeatureClassOperation.Describe);
+        return Enum.TryParse<GisFeatureClassOperation>(GisNodeTitles.Text(parameters["operation"]), true, out var parsed) && parsed == GisFeatureClassOperation.List
+            ? "List feature classes"
+            : GisNodeTitles.Of(parameters, "featureClass", operation);
+    }
+
     public async Task<PipeNodeResult> ExecuteAsync(IPipeNodeContext context, CancellationToken cancellationToken)
     {
         var items = context.GetInput();

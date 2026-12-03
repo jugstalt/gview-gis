@@ -49,7 +49,7 @@ public sealed class ReadFeaturesParameters
     [PipeParameter(Label = "Data source", Order = 1, Expressions = false, Description = "gView Datasource credential, e.g. the PostGIS database of the grid")]
     public string? CredentialId { get; set; }
 
-    [Required, PipeOptions(Refreshable = true), PipeParameter(Label = "Feature class", Order = 2, Expressions = false,
+    [Required, PipeOptions(Refreshable = true, AllowCustomValue = true), PipeParameter(Label = "Feature class", Order = 2, Expressions = false,
         Description = "Feature class (table) to read, one of the data source")]
     public string FeatureClass { get; set; } = "";
 
@@ -110,8 +110,11 @@ public sealed class ReadFeaturesParameters
     Description = "Reads features of a gView data source (PostGIS, SDE, shape files, …) as GeoJSON items, once per input item. "
                   + "Filters by a fixed where clause, a field value and a geometry.")]
 [PipeNodeExamples]
-public sealed class ReadFeaturesNode : IPipeNode<ReadFeaturesParameters>, IPipeParameterOptions
+public sealed class ReadFeaturesNode : IPipeNode<ReadFeaturesParameters>, IPipeParameterOptions, IPipeNodeTitle
 {
+    // e.g. "lv_lines (Read)"
+    public string? GetTitle(JsonObject parameters) => GisNodeTitles.Of(parameters, "featureClass", "Read");
+
     private readonly IServiceProvider? _services;
 
     public ReadFeaturesNode() { }

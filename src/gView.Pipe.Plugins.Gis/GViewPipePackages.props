@@ -1,0 +1,18 @@
+<Project>
+
+  <!--
+    gView.Pipe.Abstraction is not on nuget.org yet. Its package comes from the package folder of a gview-pipe
+    checkout next to gview-gis (pack it there: dotnet pack src/gView.Pipe.Abstraction -c Release -o artifacts/packages).
+    The folder is searched upwards from the project, so it is also found from git worktrees deeper down
+    (e.g. .claude/worktrees/...). The environment variable GVIEW_PIPE_PACKAGES names another folder.
+  -->
+
+  <PropertyGroup>
+    <GViewPipeAbstractionVersion>0.1.0</GViewPipeAbstractionVersion>
+    <GViewPipePackages Condition="'$(GViewPipePackages)' == ''">$(GVIEW_PIPE_PACKAGES)</GViewPipePackages>
+    <_GViewPipeRoot Condition="'$(GViewPipePackages)' == ''">$([MSBuild]::GetDirectoryNameOfFileAbove($(MSBuildProjectDirectory), 'gview-pipe\artifacts\packages\gView.Pipe.Abstraction.$(GViewPipeAbstractionVersion).nupkg'))</_GViewPipeRoot>
+    <GViewPipePackages Condition="'$(GViewPipePackages)' == '' and '$(_GViewPipeRoot)' != ''">$(_GViewPipeRoot)\gview-pipe\artifacts\packages</GViewPipePackages>
+    <RestoreAdditionalProjectSources Condition="'$(GViewPipePackages)' != ''">$(RestoreAdditionalProjectSources);$(GViewPipePackages)</RestoreAdditionalProjectSources>
+  </PropertyGroup>
+
+</Project>
