@@ -7,6 +7,7 @@ using gView.Framework.Geometry;
 using gView.Pipe.Abstraction;
 using gView.Pipe.Abstraction.Data;
 using gView.Pipe.Abstraction.Nodes;
+using gView.Pipe.Plugins.Gis.FeatureSets;
 using Microsoft.Extensions.Logging;
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Nodes;
@@ -40,7 +41,10 @@ public enum GisReadOutput
     DistinctValues,
 
     [PipeEnumValue("One item with the number of matching features")]
-    Count
+    Count,
+
+    [PipeEnumValue("One item that stands for the features; the GIS nodes that take it read them one by one when they run, e.g. millions of parcels for a dissolve", Label = "Feature set (read on demand)")]
+    FeatureSet
 }
 
 public sealed class ReadFeaturesParameters
@@ -76,23 +80,23 @@ public sealed class ReadFeaturesParameters
         Description = "EPSG code of the filter geometry, e.g. {{ $json.srs }}; empty means that of the feature class")]
     public JsonNode? FilterSrs { get; set; }
 
-    [PipeParameter(Label = "Output", Order = 9, Expressions = false, Description = "Features, their distinct values, or just their number")]
+    [PipeParameter(Label = "Output", Order = 9, Expressions = false, Description = "Features, their distinct values, their number, or a feature set the next GIS nodes read on demand")]
     public GisReadOutput Output { get; set; } = GisReadOutput.Features;
 
-    [PipeParameter(Label = "Fields", Order = 10, Expressions = false, ShowWhen = nameof(Output), ShowWhenValues = ["features", "distinctValues"],
+    [PipeParameter(Label = "Fields", Order = 10, Expressions = false, ShowWhen = nameof(Output), ShowWhenValues = ["features", "featureSet", "distinctValues"],
         Description = "Comma-separated fields to read, e.g. id, name, voltage; empty reads all. With distinct values the fields that make the values, e.g. feeder")]
     public string Fields { get; set; } = "";
 
-    [PipeParameter(Label = "Order by", Order = 11, Expressions = false, ShowWhen = nameof(Output), ShowWhenValues = ["features", "distinctValues"],
+    [PipeParameter(Label = "Order by", Order = 11, Expressions = false, ShowWhen = nameof(Output), ShowWhenValues = ["features", "featureSet", "distinctValues"],
         Description = "Comma-separated fields, each with asc or desc, e.g. voltage desc, line_id; not every data source sorts")]
     public string OrderBy { get; set; } = "";
 
-    [PipeParameter(Label = "Offset", Order = 12, Expressions = false, Advanced = true, ShowWhen = nameof(Output), ShowWhenValues = ["features"],
+    [PipeParameter(Label = "Offset", Order = 12, Expressions = false, Advanced = true, ShowWhen = nameof(Output), ShowWhenValues = ["features", "featureSet"],
         Description = "Skips this many features, e.g. with Limit and Order by to read page by page; not every data source supports it")]
     [Range(0, int.MaxValue)]
     public int Offset { get; set; }
 
-    [PipeParameter(Label = "Target SRS", Order = 13, Expressions = false, ShowWhen = nameof(Output), ShowWhenValues = ["features"],
+    [PipeParameter(Label = "Target SRS", Order = 13, Expressions = false, ShowWhen = nameof(Output), ShowWhenValues = ["features", "featureSet"],
         Description = "EPSG code to project the geometries into, e.g. 4326; 0 keeps the coordinate system of the source")]
     public int TargetSrs { get; set; }
 
@@ -100,7 +104,7 @@ public sealed class ReadFeaturesParameters
     [Range(0, int.MaxValue)]
     public int Limit { get; set; }
 
-    [PipeParameter(Label = "Read geometry", Order = 15, Expressions = false, Advanced = true, ShowWhen = nameof(Output), ShowWhenValues = ["features"],
+    [PipeParameter(Label = "Read geometry", Order = 15, Expressions = false, Advanced = true, ShowWhen = nameof(Output), ShowWhenValues = ["features", "featureSet"],
         Description = "Off reads only the attributes, e.g. for a list of ids")]
     public bool ReadGeometry { get; set; } = true;
 }
@@ -146,19 +150,16 @@ public sealed class ReadFeaturesNode : IPipeNode<ReadFeaturesParameters>, IPipeP
             cancellationToken.ThrowIfCancellationRequested();
             var parameters = i == 0 ? first : context.GetParameters<ReadFeaturesParameters>(items[i], i);
             var featureClass = await GisDatasets.FeatureClassAsync(dataset, parameters.FeatureClass);
-            var filter = CreateFilter(featureClass, parameters, where);
-
-            var sourceSrs = GisSpatialReferences.Epsg(featureClass);
-            var srs = sourceSrs;
-            if (parameters.TargetSrs > 0 && parameters.TargetSrs != sourceSrs)
+            if (parameters.Output == GisReadOutput.FeatureSet)
             {
-                if (sourceSrs is null)
-                {
-                    throw new PipeException($"The coordinate system of '{featureClass.Name}' is unknown; it can't be projected");
-                }
-                filter.SetFeatureSpatialReference(GisSpatialReferences.FromEpsg(parameters.TargetSrs), null);
-                srs = parameters.TargetSrs;
+                // read on demand by the nodes that take the set (gView ADR 0006); the filter is checked now
+                var setSrs = Project(CreateFilter(featureClass, parameters, where), featureClass, parameters);
+                output.Add(GisFeatureSets.QueryItem(parameters, where, featureClass.Name, setSrs));
+                continue;
             }
+
+            var filter = CreateFilter(featureClass, parameters, where);
+            var srs = Project(filter, featureClass, parameters);
 
             var before = output.Count;
             var distinct = new HashSet<string>();
@@ -204,6 +205,22 @@ public sealed class ReadFeaturesNode : IPipeNode<ReadFeaturesParameters>, IPipeP
         }
 
         return PipeNodeResult.FromMain(output);
+    }
+
+    /// <summary>Sets the Target SRS on the filter; the EPSG code of the features that come out.</summary>
+    static internal int? Project(IQueryFilter filter, IFeatureClass featureClass, ReadFeaturesParameters parameters)
+    {
+        var sourceSrs = GisSpatialReferences.Epsg(featureClass);
+        if (parameters.TargetSrs <= 0 || parameters.TargetSrs == sourceSrs)
+        {
+            return sourceSrs;
+        }
+        if (sourceSrs is null)
+        {
+            throw new PipeException($"The coordinate system of '{featureClass.Name}' is unknown; it can't be projected");
+        }
+        filter.SetFeatureSpatialReference(GisSpatialReferences.FromEpsg(parameters.TargetSrs), null);
+        return parameters.TargetSrs;
     }
 
     static internal IQueryFilter CreateFilter(IFeatureClass featureClass, ReadFeaturesParameters parameters, string where)
@@ -255,7 +272,7 @@ public sealed class ReadFeaturesNode : IPipeNode<ReadFeaturesParameters>, IPipeP
             filter.SubFields = featureClass.IDFieldName;
             return filter;
         }
-        var readGeometry = parameters.ReadGeometry && parameters.Output == GisReadOutput.Features;
+        var readGeometry = parameters.ReadGeometry && parameters.Output is GisReadOutput.Features or GisReadOutput.FeatureSet;
         if (fields.Length == 0)
         {
             filter.SubFields = "*";
@@ -285,12 +302,12 @@ public sealed class ReadFeaturesNode : IPipeNode<ReadFeaturesParameters>, IPipeP
         {
             filter.OrderBy = ToOrderBy(featureClass, parameters.OrderBy);
         }
-        if (parameters.Offset > 0 && parameters.Output == GisReadOutput.Features)
+        if (parameters.Offset > 0 && parameters.Output is GisReadOutput.Features or GisReadOutput.FeatureSet)
         {
             filter.BeginRecord = parameters.Offset + 1;   // one based
         }
         // a limit on distinct values is counted while reading: rows repeat values
-        if (parameters.Limit > 0 && parameters.Output == GisReadOutput.Features)
+        if (parameters.Limit > 0 && parameters.Output is GisReadOutput.Features or GisReadOutput.FeatureSet)
         {
             filter.Limit = parameters.Limit;
         }

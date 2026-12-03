@@ -5,6 +5,7 @@ using gView.Framework.Data.Filters;
 using gView.Pipe.Abstraction;
 using gView.Pipe.Abstraction.Data;
 using gView.Pipe.Abstraction.Nodes;
+using gView.Pipe.Plugins.Gis.FeatureSets;
 using Microsoft.Extensions.Logging;
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Nodes;
@@ -144,7 +145,8 @@ public sealed class WriteFeaturesNode : IPipeNode<WriteFeaturesParameters>, IPip
 
     public async Task<PipeNodeResult> ExecuteAsync(IPipeNodeContext context, CancellationToken cancellationToken)
     {
-        var items = context.GetInput();
+        var input = GisFeatureSets.Input(context);
+        var items = input.Items;
         var updateWhere = context.RawParameters["mode"]?.ToString().Equals("updateWhere", StringComparison.OrdinalIgnoreCase) == true;
         if (items.Count == 0 && !updateWhere)
         {
@@ -152,7 +154,7 @@ public sealed class WriteFeaturesNode : IPipeNode<WriteFeaturesParameters>, IPip
         }
 
         // one feature class for all items: these parameters take no expressions
-        var parameters = context.GetParameters<WriteFeaturesParameters>(items.Count > 0 ? items[0] : null);
+        var parameters = context.GetParameters<WriteFeaturesParameters>(items.Count > 0 && !input.IsSets ? items[0] : null);
         if (string.IsNullOrEmpty(parameters.CredentialId))
         {
             throw new PipeException("Select a data source");
@@ -181,27 +183,105 @@ public sealed class WriteFeaturesNode : IPipeNode<WriteFeaturesParameters>, IPip
             })]);
         }
 
-        var result = parameters.Mode switch
+        if (input.IsSets)
         {
-            GisWriteMode.Insert => await writer.InsertAsync(items, cancellationToken),
-            GisWriteMode.Delete => await writer.DeleteAsync(items, cancellationToken),
-            _ => await writer.UpdateAsync(items, upsert: parameters.Mode == GisWriteMode.Upsert, cancellationToken)
-        };
+            return await WriteSetsAsync(context, input, writer, featureClass, parameters, batchSize, cancellationToken);
+        }
 
+        var result = await writer.WriteAsync(items.Select(item => new WriteEntry(item, null)).ToList(), cancellationToken);
+        LogIgnored(context, writer, featureClass);
+        context.Logger.LogInformation("{Mode}: {Count} feature(s) of {Items} item(s) written to {FeatureClass}, {Errors} item(s) failed",
+            parameters.Mode, result.Written.Count, items.Count, featureClass.Name, result.Errors.Count);
+
+        var written = result.Written.Select(w => Written(w.Entry.Item, w.Oid)).ToList();
+        return parameters.OnError == GisWriteOnError.SkipItem
+            ? PipeNodeResult.FromPorts((PipePorts.Main, written), (PipePorts.Error, result.Errors.Select(e => Failed(e.Entry.Item, e.Message))))
+            : PipeNodeResult.FromMain(written);
+    }
+
+    /// <summary>
+    /// Feature sets are written in chunks of the batch size, so they never are in memory as a whole (gView ADR 0006).
+    /// Main gets one item with the numbers, Error (Skip item) a feature set of the features that failed, each with
+    /// the reason in its property <c>error</c>.
+    /// </summary>
+    static private async Task<PipeNodeResult> WriteSetsAsync(IPipeNodeContext context, GisInput input, Writer writer, IFeatureClass featureClass,
+        WriteFeaturesParameters parameters, int batchSize, CancellationToken cancellationToken)
+    {
+        input = await GisFeatureSets.DetachAsync(context, input, parameters.CredentialId, cancellationToken);
+        var progress = new GisProgress(context.Logger, $"written to {featureClass.Name}");
+        await using var errors = parameters.OnError == GisWriteOnError.SkipItem ? await GisFeatureSets.CreateAsync(context, cancellationToken: cancellationToken) : null;
+        long written = 0, failed = 0;
+        var chunk = new List<WriteEntry>(batchSize);
+
+        async Task FlushAsync()
+        {
+            var result = await writer.WriteAsync(chunk, cancellationToken);
+            written += result.Written.Count;
+            failed += result.Errors.Count;
+            foreach (var (entry, message) in result.Errors)
+            {
+                var feature = entry.Feature!;
+                var properties = (JsonObject)feature.Properties.DeepClone();
+                properties["error"] = message;
+                errors?.Add(new GisFeature { Id = feature.Id, Properties = properties, Srs = feature.Srs, Wkb = feature.Wkb });
+            }
+            chunk.Clear();
+        }
+
+        await foreach (var feature in input.RawFeaturesAsync(cancellationToken: cancellationToken))
+        {
+            progress.Step();
+            chunk.Add(new WriteEntry(feature.ToItem(withGeometry: false), feature));
+            if (chunk.Count >= batchSize)
+            {
+                await FlushAsync();
+            }
+        }
+        await FlushAsync();
+        progress.Done();
+        LogIgnored(context, writer, featureClass);
+
+        var summary = new PipeItem(new JsonObject
+        {
+            ["featureClass"] = featureClass.Name,
+            ["mode"] = System.Text.Json.JsonSerializer.SerializeToNode(parameters.Mode, gView.Pipe.Abstraction.Serialization.PipeJson.Options),
+            ["written"] = written,
+            ["failed"] = failed
+        });
+        context.Logger.LogInformation("{Mode}: {Written:N0} feature(s) written to {FeatureClass}, {Failed:N0} failed", parameters.Mode, written, featureClass.Name, failed);
+
+        return errors is not null
+            ? PipeNodeResult.FromPorts((PipePorts.Main, [summary]), (PipePorts.Error, [await errors.CompleteAsync(cancellationToken)]))
+            : PipeNodeResult.FromMain([summary]);
+    }
+
+    static private void LogIgnored(IPipeNodeContext context, Writer writer, IFeatureClass featureClass)
+    {
         if (writer.IgnoredProperties.Count > 0)
         {
             context.Logger.LogWarning("Properties without a field in '{FeatureClass}' were not written: {Properties}",
                 featureClass.Name, string.Join(", ", writer.IgnoredProperties.Order(StringComparer.OrdinalIgnoreCase)));
         }
-        context.Logger.LogInformation("{Mode}: {Count} feature(s) of {Items} item(s) written to {FeatureClass}, {Errors} item(s) failed",
-            parameters.Mode, result.Written.Count, items.Count, featureClass.Name, result.Errors.Count);
-
-        return parameters.OnError == GisWriteOnError.SkipItem
-            ? PipeNodeResult.FromPorts((PipePorts.Main, result.Written), (PipePorts.Error, result.Errors))
-            : PipeNodeResult.FromMain(result.Written);
     }
 
-    private sealed record WriteResult(List<PipeItem> Written, List<PipeItem> Errors);
+    static private PipeItem Written(PipeItem item, int oid)
+    {
+        var written = item.Clone();
+        written.Json["id"] = oid;
+        return written;
+    }
+
+    static private PipeItem Failed(PipeItem item, string message)
+    {
+        var failed = item.Clone();
+        failed.Json["error"] = new JsonObject { ["message"] = message, ["type"] = nameof(PipeException) };
+        return failed;
+    }
+
+    /// <summary>What is written: an item, or a feature of a set with that as item for its key and properties.</summary>
+    private sealed record WriteEntry(PipeItem Item, GisFeature? Feature);
+
+    private sealed record WriteResult(List<(WriteEntry Entry, int Oid)> Written, List<(WriteEntry Entry, string Message)> Errors);
 
     private sealed class Writer
     {
@@ -240,71 +320,79 @@ public sealed class WriteFeaturesNode : IPipeNode<WriteFeaturesParameters>, IPip
         /// <summary>Names of item properties the feature class has no field for.</summary>
         public HashSet<string> IgnoredProperties { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-        public async Task<WriteResult> InsertAsync(IReadOnlyList<PipeItem> items, CancellationToken cancellationToken)
+        /// <summary>Insert, update, upsert or delete, as the mode says.</summary>
+        public Task<WriteResult> WriteAsync(IReadOnlyList<WriteEntry> entries, CancellationToken cancellationToken) => _parameters.Mode switch
         {
-            var errors = new List<PipeItem>();
-            var entries = new List<(PipeItem Item, IFeature Feature)>();
-            foreach (var item in items)
+            GisWriteMode.Insert => InsertAsync(entries, cancellationToken),
+            GisWriteMode.Delete => DeleteAsync(entries, cancellationToken),
+            _ => UpdateAsync(entries, upsert: _parameters.Mode == GisWriteMode.Upsert, cancellationToken)
+        };
+
+        private async Task<WriteResult> InsertAsync(IReadOnlyList<WriteEntry> entries, CancellationToken cancellationToken)
+        {
+            var errors = new List<(WriteEntry, string)>();
+            var features = new List<(WriteEntry Entry, IFeature Feature)>();
+            foreach (var entry in entries)
             {
-                if (Try(() => ToFeature(item, oid: 0), item, errors) is { } feature)
+                if (Try(() => ToFeature(entry, oid: 0), entry, errors) is { } feature)
                 {
-                    entries.Add((item, feature));
+                    features.Add((entry, feature));
                 }
             }
 
-            var written = await WriteAsync(entries, insert: true, errors, cancellationToken);
-            return new WriteResult(written.Select(w => Written(w.Item, w.Feature.OID)).ToList(), errors);
+            var written = await WriteAsync(features, insert: true, errors, cancellationToken);
+            return new WriteResult(written.Select(w => (w.Entry, w.Feature.OID)).ToList(), errors);
         }
 
-        public async Task<WriteResult> UpdateAsync(IReadOnlyList<PipeItem> items, bool upsert, CancellationToken cancellationToken)
+        private async Task<WriteResult> UpdateAsync(IReadOnlyList<WriteEntry> entries, bool upsert, CancellationToken cancellationToken)
         {
-            var errors = new List<PipeItem>();
-            var updates = new List<(PipeItem Item, IFeature Feature)>();
-            var inserts = new List<(PipeItem Item, IFeature Feature)>();
-            foreach (var item in items)
+            var errors = new List<(WriteEntry, string)>();
+            var updates = new List<(WriteEntry Entry, IFeature Feature)>();
+            var inserts = new List<(WriteEntry Entry, IFeature Feature)>();
+            foreach (var entry in entries)
             {
                 try
                 {
-                    var oids = await FindAsync(item);
+                    var oids = await FindAsync(entry.Item);
                     if (oids.Count == 0)
                     {
                         if (!upsert)
                         {
-                            throw new PipeException($"No feature with the key {KeyText(item)} in '{_featureClass.Name}'");
+                            throw new PipeException($"No feature with the key {KeyText(entry.Item)} in '{_featureClass.Name}'");
                         }
-                        inserts.Add((item, ToFeature(item, oid: 0)));
+                        inserts.Add((entry, ToFeature(entry, oid: 0)));
                     }
-                    updates.AddRange(oids.Select(oid => (item, ToFeature(item, oid))));
+                    updates.AddRange(oids.Select(oid => (entry, ToFeature(entry, oid))));
                 }
                 catch (PipeException ex) when (_skip)
                 {
-                    errors.Add(Failed(item, ex.Message));
+                    errors.Add((entry, ex.Message));
                 }
             }
 
             var written = await WriteAsync(updates, insert: false, errors, cancellationToken);
             written.AddRange(await WriteAsync(inserts, insert: true, errors, cancellationToken));
-            return new WriteResult(written.Select(w => Written(w.Item, w.Feature.OID)).ToList(), errors);
+            return new WriteResult(written.Select(w => (w.Entry, w.Feature.OID)).ToList(), errors);
         }
 
-        public async Task<WriteResult> DeleteAsync(IReadOnlyList<PipeItem> items, CancellationToken cancellationToken)
+        private async Task<WriteResult> DeleteAsync(IReadOnlyList<WriteEntry> entries, CancellationToken cancellationToken)
         {
-            var written = new List<PipeItem>();
-            var errors = new List<PipeItem>();
-            foreach (var item in items)
+            var written = new List<(WriteEntry, int)>();
+            var errors = new List<(WriteEntry, string)>();
+            foreach (var entry in entries)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
-                    foreach (var oid in await FindAsync(item))
+                    foreach (var oid in await FindAsync(entry.Item))
                     {
                         Check(await _updater.Delete(_featureClass, oid), "delete");
-                        written.Add(Written(item, oid));
+                        written.Add((entry, oid));
                     }
                 }
                 catch (PipeException ex) when (_skip)
                 {
-                    errors.Add(Failed(item, ex.Message));
+                    errors.Add((entry, ex.Message));
                 }
             }
             return new WriteResult(written, errors);
@@ -376,10 +464,10 @@ public sealed class WriteFeaturesNode : IPipeNode<WriteFeaturesParameters>, IPip
         }
 
         // writes in batches; when a batch fails and items may be skipped, its items are written one by one
-        private async Task<List<(PipeItem Item, IFeature Feature)>> WriteAsync(List<(PipeItem Item, IFeature Feature)> entries, bool insert,
-            List<PipeItem> errors, CancellationToken cancellationToken)
+        private async Task<List<(WriteEntry Entry, IFeature Feature)>> WriteAsync(List<(WriteEntry Entry, IFeature Feature)> entries, bool insert,
+            List<(WriteEntry, string)> errors, CancellationToken cancellationToken)
         {
-            var written = new List<(PipeItem Item, IFeature Feature)>();
+            var written = new List<(WriteEntry Entry, IFeature Feature)>();
             foreach (var batch in entries.Chunk(_batchSize))
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -402,14 +490,14 @@ public sealed class WriteFeaturesNode : IPipeNode<WriteFeaturesParameters>, IPip
                     }
                     else
                     {
-                        errors.Add(Failed(entry.Item, $"Can't {(insert ? "insert" : "update")} the feature: {_updater.LastErrorMessage}"));
+                        errors.Add((entry.Entry, $"Can't {(insert ? "insert" : "update")} the feature: {_updater.LastErrorMessage}"));
                     }
                 }
             }
             return written;
         }
 
-        private async Task<bool> RunAsync((PipeItem Item, IFeature Feature)[] batch, bool insert)
+        private async Task<bool> RunAsync((WriteEntry Entry, IFeature Feature)[] batch, bool insert)
         {
             var features = batch.Select(b => b.Feature).ToList();
             return insert
@@ -418,7 +506,7 @@ public sealed class WriteFeaturesNode : IPipeNode<WriteFeaturesParameters>, IPip
         }
 
         // the feature of an item; an item that can't be converted is an error item when items may be skipped
-        private IFeature? Try(Func<IFeature> convert, PipeItem item, List<PipeItem> errors)
+        private IFeature? Try(Func<IFeature> convert, WriteEntry entry, List<(WriteEntry, string)> errors)
         {
             try
             {
@@ -426,7 +514,7 @@ public sealed class WriteFeaturesNode : IPipeNode<WriteFeaturesParameters>, IPip
             }
             catch (PipeException ex) when (_skip)
             {
-                errors.Add(Failed(item, ex.Message));
+                errors.Add((entry, ex.Message));
                 return null;
             }
         }
@@ -504,8 +592,9 @@ public sealed class WriteFeaturesNode : IPipeNode<WriteFeaturesParameters>, IPip
             return mapped;
         }
 
-        private IFeature ToFeature(PipeItem item, int oid)
+        private IFeature ToFeature(WriteEntry entry, int oid)
         {
+            var item = entry.Item;
             var feature = new Feature { OID = oid };
             foreach (var (name, value) in Properties(item))
             {
@@ -528,7 +617,10 @@ public sealed class WriteFeaturesNode : IPipeNode<WriteFeaturesParameters>, IPip
                 feature.Fields.Add(new FieldValue(field.name, GisGeoJson.ToFieldValue(value)));
             }
 
-            var geometry = _parameters.WriteGeometry == GisWriteGeometry.Never ? null : GisGeoJson.ToGeometry(item.Json["geometry"]);
+            // a feature of a set brings its geometry as WKB, no GeoJSON in between
+            var geometry = _parameters.WriteGeometry == GisWriteGeometry.Never ? null
+                : entry.Feature is { } setFeature ? setFeature.GViewGeometry()
+                : GisGeoJson.ToGeometry(item.Json["geometry"]);
             if (geometry is null && _parameters.WriteGeometry == GisWriteGeometry.Always)
             {
                 throw new PipeException("The item has no geometry");
@@ -541,20 +633,6 @@ public sealed class WriteFeaturesNode : IPipeNode<WriteFeaturesParameters>, IPip
             }
 
             return feature;
-        }
-
-        private PipeItem Written(PipeItem item, int oid)
-        {
-            var written = item.Clone();
-            written.Json["id"] = oid;
-            return written;
-        }
-
-        static private PipeItem Failed(PipeItem item, string message)
-        {
-            var failed = item.Clone();
-            failed.Json["error"] = new JsonObject { ["message"] = message, ["type"] = nameof(PipeException) };
-            return failed;
         }
 
         private void Check(bool succeeded, string operation)

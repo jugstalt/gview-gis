@@ -1,6 +1,7 @@
 using gView.Pipe.Abstraction;
 using gView.Pipe.Abstraction.Data;
 using gView.Pipe.Abstraction.Nodes;
+using gView.Pipe.Plugins.Gis.FeatureSets;
 using SpatialNET;
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Nodes;
@@ -94,14 +95,15 @@ public sealed class SpatialJoinNode : IPipeNode<SpatialJoinParameters>
     public const string MainPort = PipePorts.Main;
     public const string OverlayPort = "overlay";
 
-    public Task<PipeNodeResult> ExecuteAsync(IPipeNodeContext context, CancellationToken cancellationToken)
+    public async Task<PipeNodeResult> ExecuteAsync(IPipeNodeContext context, CancellationToken cancellationToken)
     {
-        var main = context.GetInput(MainPort);
-        var overlay = context.GetInput(OverlayPort);
-        var parameters = context.GetParameters<SpatialJoinParameters>(main.Count > 0 ? main[0] : null);
+        var mainInput = GisFeatureSets.Input(context, MainPort);
+        var overlayInput = GisFeatureSets.Input(context, OverlayPort);
+        var main = mainInput.Items;
+        var parameters = context.GetParameters<SpatialJoinParameters>(main.Count > 0 && !mainInput.IsSets ? main[0] : null);
 
         var srs = GisSpatial.CommonSrs(main, "The main items");
-        var overlaySrs = GisSpatial.CommonSrs(overlay, "The overlay items");
+        var overlaySrs = GisSpatial.CommonSrs(overlayInput.Items, "The overlay items");
         if (srs is not null && overlaySrs is not null && srs != overlaySrs)
         {
             throw new PipeException($"Main (EPSG:{srs}) and overlay (EPSG:{overlaySrs}) have different coordinate systems; project one of them first");
@@ -111,10 +113,24 @@ public sealed class SpatialJoinNode : IPipeNode<SpatialJoinParameters>
             GisSpatial.RequireProjected(srs ?? overlaySrs, "Max distance");
         }
 
-        var overlays = overlay.Select(item => (Item: item, Geometry: GisSpatial.Geometry(item)))
-            .Where(o => o.Geometry is not null)
-            .Select(o => (o.Item, Geometry: o.Geometry!))
-            .ToList();
+        // the overlay is needed as a whole for the index: a set is read completely, as geometries rather than GeoJSON
+        var overlays = new List<(PipeItem Item, IGeometry2D Geometry)>();
+        if (overlayInput.IsSets)
+        {
+            await foreach (var (item, geometry) in overlayInput.FeaturesAsync(cancellationToken: cancellationToken))
+            {
+                if (geometry is not null)
+                {
+                    overlays.Add((item, geometry));
+                }
+            }
+        }
+        else
+        {
+            overlays.AddRange(overlayInput.Items.Select(item => (Item: item, Geometry: GisSpatial.Geometry(item)))
+                .Where(o => o.Geometry is not null)
+                .Select(o => (o.Item, Geometry: o.Geometry!)));
+        }
         var index = overlays.ToSpatialIndex(o => o.Geometry.Envelope());
         var factory = GisSpatial.Factory;
 
@@ -131,12 +147,9 @@ public sealed class SpatialJoinNode : IPipeNode<SpatialJoinParameters>
             GisSpatial.RequireProjected(srs ?? overlaySrs, "Locate along line");
         }
 
-        var output = new List<PipeItem>();
-        foreach (var item in main)
+        // the results of one main feature: a new item each, and its geometry when that is new
+        IEnumerable<(PipeItem Item, IGeometry2D? Geometry, bool Changed)> Process(PipeItem item, IGeometry2D? geometry)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var geometry = GisSpatial.Geometry(item);
-
             switch (parameters.Operation)
             {
                 case GisJoinOperation.Clip:
@@ -146,7 +159,7 @@ public sealed class SpatialJoinNode : IPipeNode<SpatialJoinParameters>
                         : parameters.Operation == GisJoinOperation.Clip ? geometry.Intersection(union, factory: factory) : geometry.Difference(union, factory: factory);
                     if (!GisSpatial.IsEmpty(result) || parameters.KeepEmpty)
                     {
-                        output.Add(GisSpatial.WithGeometry(item, GisSpatial.IsEmpty(result) ? null : result));
+                        yield return (item.Clone(), GisSpatial.IsEmpty(result) ? null : result, true);
                     }
                     break;
 
@@ -159,7 +172,10 @@ public sealed class SpatialJoinNode : IPipeNode<SpatialJoinParameters>
                         IPolyline2D line => line.Cut(cutter, factory).Cast<IGeometry2D>().ToList(),
                         _ => [geometry]   // points can't be cut
                     };
-                    output.AddRange(pieces.Select(piece => GisSpatial.WithGeometry(item, piece)));
+                    foreach (var piece in pieces)
+                    {
+                        yield return (item.Clone(), piece, true);
+                    }
                     break;
 
                 case GisJoinOperation.LocateAlongLine:
@@ -172,18 +188,20 @@ public sealed class SpatialJoinNode : IPipeNode<SpatialJoinParameters>
                     {
                         if (parameters.KeepUnmatched)
                         {
-                            output.Add(item.Clone());
+                            yield return (item.Clone(), geometry, false);
                         }
                         break;
                     }
-                    var result2 = parameters.PointOnLine ? GisSpatial.WithGeometry(item, GisSpatial.Point(located.Value.Projection.Point)) : item.Clone();
+                    var result2 = item.Clone();
                     var props = result2.Json["properties"] as JsonObject ?? new JsonObject();
                     result2.Json["properties"] = props;
                     props[$"{parameters.Prefix}position"] = located.Value.Projection.Position;
                     props[$"{parameters.Prefix}fraction"] = located.Value.Length > 0 ? located.Value.Projection.Position / located.Value.Length : 0;
                     props[$"{parameters.Prefix}offset"] = located.Value.Projection.Offset;
                     props[$"{parameters.Prefix}distance"] = located.Value.Projection.Distance;
-                    output.Add(Joined(result2, located.Value.Line, parameters.Prefix));
+                    yield return parameters.PointOnLine
+                        ? (Joined(result2, located.Value.Line, parameters.Prefix), GisSpatial.Point(located.Value.Projection.Point), true)
+                        : (Joined(result2, located.Value.Line, parameters.Prefix), geometry, false);
                     break;
 
                 case GisJoinOperation.Intersect:
@@ -198,7 +216,7 @@ public sealed class SpatialJoinNode : IPipeNode<SpatialJoinParameters>
                         {
                             continue;
                         }
-                        output.Add(Joined(GisSpatial.WithGeometry(item, shared), match.Item, parameters.Prefix));
+                        yield return (Joined(item.Clone(), match.Item, parameters.Prefix), shared, true);
                         if (parameters.FirstMatchOnly)
                         {
                             break;
@@ -212,19 +230,50 @@ public sealed class SpatialJoinNode : IPipeNode<SpatialJoinParameters>
                     {
                         if (parameters.KeepUnmatched)
                         {
-                            output.Add(item.Clone());
+                            yield return (item.Clone(), geometry, false);
                         }
                         break;
                     }
                     foreach (var match in parameters.FirstMatchOnly ? matches.Take(1) : matches)
                     {
-                        output.Add(Joined(item.Clone(), match, parameters.Prefix));
+                        yield return (Joined(item.Clone(), match, parameters.Prefix), geometry, false);
                     }
                     break;
             }
         }
 
-        return Task.FromResult(PipeNodeResult.FromMain(output));
+        if (mainInput.IsSets)
+        {
+            // feature by feature from set to set (gView ADR 0006)
+            var progress = new GisProgress(context.Logger, "joined");
+            await using var writer = await GisFeatureSets.CreateAsync(context, cancellationToken: cancellationToken);
+            await foreach (var (item, geometry) in mainInput.FeaturesAsync(cancellationToken: cancellationToken))
+            {
+                progress.Step();
+                foreach (var result in Process(item, geometry))
+                {
+                    writer.Add(GisFeature.FromItem(result.Item, result.Geometry, useGeometry: true));
+                }
+            }
+            progress.Done();
+            return PipeNodeResult.FromMain([await writer.CompleteAsync(cancellationToken)]);
+        }
+
+        var output = new List<PipeItem>();
+        foreach (var item in main)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            foreach (var result in Process(item, GisSpatial.Geometry(item)))
+            {
+                if (result.Changed)
+                {
+                    result.Item.Json["geometry"] = GisSpatial.ToJson(result.Geometry);
+                }
+                output.Add(result.Item);
+            }
+        }
+
+        return PipeNodeResult.FromMain(output);
     }
 
     // the nearest line of the overlay and where the point lies along it

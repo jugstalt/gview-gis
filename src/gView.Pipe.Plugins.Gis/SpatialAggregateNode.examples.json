@@ -1,5 +1,17 @@
 [
   {
+    "title": "Dissolve millions of parcel uses by land use",
+    "description": "With a feature set of Read Features the features are read one by one: the data source sorts them by Group by and each group is dissolved and written out before the next. The result is a feature set again, e.g. for Write Features.",
+    "parameters": { "operation": "dissolve", "groupBy": [ "landuse" ], "aggregates": { "parts": "count" } },
+    "input": [
+      { "type": "FeatureSet", "source": "query", "featureClass": "parcel_uses", "srs": 31256, "query": { "featureClass": "parcel_uses", "fields": "landuse", "where": "", "output": "features" } }
+    ],
+    "output": [
+      { "type": "FeatureSet", "source": "file", "count": 14, "srs": 31256, "bbox": [ -105211.4, 158032.9, 32115.0, 270114.6 ] }
+    ],
+    "verified": false
+  },
+  {
     "title": "Dissolve lines by feeder with their count and total length",
     "description": "One feature per feeder; the length comes from a property written before, e.g. by Geometry with Length.",
     "parameters": {

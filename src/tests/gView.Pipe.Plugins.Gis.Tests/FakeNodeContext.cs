@@ -30,8 +30,12 @@ internal sealed class FakeNodeContext(object parameters, IReadOnlyDictionary<str
     public PipeResolvedVariables Variables => throw new NotSupportedException();
     public IReadOnlyCollection<string> InputPorts => inputs.Keys.ToList();
 
+    /// <summary>Items with binaries, e.g. feature sets; they win over the JSON inputs of the port.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<PipeItem>> ItemInputs { get; init; } = new Dictionary<string, IReadOnlyList<PipeItem>>();
+
     public IReadOnlyList<PipeItem> GetInput(string port = PipePorts.Main)
-        => inputs.TryGetValue(port, out var input) ? input.Select(j => new PipeItem((JsonObject)j.DeepClone())).ToList() : [];
+        => ItemInputs.TryGetValue(port, out var items) ? items.Select(i => i.Clone()).ToList()
+            : inputs.TryGetValue(port, out var input) ? input.Select(j => new PipeItem((JsonObject)j.DeepClone())).ToList() : [];
 
     public JsonObject RawParameters { get; } = JsonSerializer.SerializeToNode(parameters, PipeJson.Options)!.AsObject();
 
@@ -45,7 +49,7 @@ internal sealed class FakeNodeContext(object parameters, IReadOnlyDictionary<str
     public Task<TData> GetCredentialAsync<TData>(string credentialId, CancellationToken cancellationToken = default) where TData : class, new()
         => Task.FromResult((TData)credentials[credentialId]);
 
-    public IPipeBinaryStore BinaryStore => throw new NotSupportedException();
+    public IPipeBinaryStore BinaryStore { get; init; } = new TestBinaryStore();
     public Task<PipeExecution> ExecuteWorkflowAsync(string workflowId, IReadOnlyList<PipeItem> items, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     public ILogger Logger => NullLogger.Instance;
     public IServiceProvider Services => throw new NotSupportedException();
@@ -68,4 +72,34 @@ internal sealed class FakeNodeContext(object parameters, IReadOnlyDictionary<str
         var result = await node.ExecuteAsync(new FakeNodeContext(parameters, inputs, new Dictionary<string, object>()), CancellationToken.None);
         return result.Outputs[PipePorts.Main].Select(i => i.Json).ToList();
     }
+
+    /// <summary>Runs a node on items with binaries (feature sets) in <paramref name="store"/>; all output ports.</summary>
+    static public async Task<IReadOnlyDictionary<string, IReadOnlyList<PipeItem>>> RunItemsAsync(IPipeNode node, object parameters, Dictionary<string, object> credentials,
+        IPipeBinaryStore store, IReadOnlyDictionary<string, IReadOnlyList<PipeItem>> inputs)
+    {
+        var context = new FakeNodeContext(parameters, new Dictionary<string, IReadOnlyList<JsonObject>>(), credentials) { ItemInputs = inputs, BinaryStore = store };
+        var result = await node.ExecuteAsync(context, CancellationToken.None);
+        return result.Outputs;
+    }
+
+    static public async Task<IReadOnlyList<PipeItem>> RunItemsAsync(IPipeNode node, object parameters, Dictionary<string, object> credentials, IPipeBinaryStore store, params PipeItem[] input)
+        => (await RunItemsAsync(node, parameters, credentials, store, new Dictionary<string, IReadOnlyList<PipeItem>> { [PipePorts.Main] = input }))[PipePorts.Main];
+}
+
+/// <summary>A binary store in memory; writing piece by piece is the default of the interface.</summary>
+internal sealed class TestBinaryStore : IPipeBinaryStore
+{
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte[]> _content = new();
+
+    public async Task<PipeBinaryRef> StoreAsync(Stream content, string fileName, string mimeType, CancellationToken cancellationToken = default)
+    {
+        using var buffer = new MemoryStream();
+        await content.CopyToAsync(buffer, cancellationToken);
+        var id = Guid.NewGuid().ToString("N");
+        _content[id] = buffer.ToArray();
+        return new PipeBinaryRef(id, fileName, mimeType, buffer.Length);
+    }
+
+    public Task<Stream> OpenReadAsync(PipeBinaryRef reference, CancellationToken cancellationToken = default)
+        => Task.FromResult<Stream>(new MemoryStream(_content[reference.Id], writable: false));
 }

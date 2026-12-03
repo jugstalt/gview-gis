@@ -18,6 +18,17 @@ static internal class GisGeoJson
     #region Feature → item
 
     static public JsonObject ToItem(IFeature feature, IFeatureClass featureClass, int? srs)
+        => new JsonObject
+        {
+            ["type"] = "Feature",
+            ["id"] = feature.OID,
+            ["geometry"] = feature.Shape is null ? null : ToGeoJson(feature.Shape),
+            ["properties"] = Properties(feature, featureClass),
+            ["srs"] = srs
+        };
+
+    /// <summary>The attributes of a feature without id, geometry, internal columns and blobs.</summary>
+    static public JsonObject Properties(IFeature feature, IFeatureClass featureClass)
     {
         var properties = new JsonObject();
         foreach (var field in feature.Fields)
@@ -32,15 +43,7 @@ static internal class GisGeoJson
 
             properties[field.Name] = ToJson(field.Value);
         }
-
-        return new JsonObject
-        {
-            ["type"] = "Feature",
-            ["id"] = feature.OID,
-            ["geometry"] = feature.Shape is null ? null : ToGeoJson(feature.Shape),
-            ["properties"] = properties,
-            ["srs"] = srs
-        };
+        return properties;
     }
 
     static public JsonNode? ToJson(object? value) => value switch

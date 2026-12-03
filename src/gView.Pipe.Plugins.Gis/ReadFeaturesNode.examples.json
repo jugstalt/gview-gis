@@ -136,5 +136,27 @@
       }
     ],
     "verified": false
+  },
+  {
+    "title": "Millions of parcels as a feature set",
+    "description": "Output Feature set gives one item that stands for the features; Spatial Aggregate, Geometry, Spatial Join and Write Features read them one by one when they run, so they never are in memory all at once.",
+    "parameters": {
+      "featureClass": "parcel_uses",
+      "output": "featureSet",
+      "fields": "landuse"
+    },
+    "input": [
+      { }
+    ],
+    "output": [
+      {
+        "type": "FeatureSet",
+        "source": "query",
+        "featureClass": "parcel_uses",
+        "srs": 31256,
+        "query": { "featureClass": "parcel_uses", "fields": "landuse", "where": "", "output": "features" }
+      }
+    ],
+    "verified": false
   }
 ]

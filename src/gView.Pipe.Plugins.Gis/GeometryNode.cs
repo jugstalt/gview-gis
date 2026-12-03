@@ -1,6 +1,7 @@
 using gView.Pipe.Abstraction;
 using gView.Pipe.Abstraction.Data;
 using gView.Pipe.Abstraction.Nodes;
+using gView.Pipe.Plugins.Gis.FeatureSets;
 using SpatialNET;
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Nodes;
@@ -139,44 +140,76 @@ public sealed class GeometryParameters
 [PipeNodeExamples]
 public sealed class GeometryNode : IPipeNode<GeometryParameters>
 {
-    public Task<PipeNodeResult> ExecuteAsync(IPipeNodeContext context, CancellationToken cancellationToken)
+    public async Task<PipeNodeResult> ExecuteAsync(IPipeNodeContext context, CancellationToken cancellationToken)
     {
-        var items = context.GetInput();
-        var output = new List<PipeItem>();
+        var input = GisFeatureSets.Input(context);
+        if (input.IsSets)
+        {
+            return await ExecuteOnSetsAsync(context, input, cancellationToken);
+        }
 
+        var items = input.Items;
+        var output = new List<PipeItem>();
         for (var i = 0; i < items.Count; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var item = items[i];
             var parameters = context.GetParameters<GeometryParameters>(item, i);
-            var geometry = GisSpatial.Geometry(item);
-
-            if (parameters.Operation is GisGeometryOperation.Area or GisGeometryOperation.Length)
+            if (Process(item, GisSpatial.Geometry(item), parameters) is { } result)
             {
-                GisSpatial.RequireProjected(GisSpatial.Srs(item), parameters.Operation.ToString());
-                var result = item.Clone();
-                var properties = result.Json["properties"] as JsonObject ?? new JsonObject();
-                result.Json["properties"] = properties;
-                var name = string.IsNullOrWhiteSpace(parameters.Property) ? parameters.Operation.ToString().ToLowerInvariant() : parameters.Property.Trim();
-                properties[name] = geometry is null ? null
-                    : parameters.Operation == GisGeometryOperation.Area ? geometry.Area() : geometry.Length();
-                output.Add(result);
-                continue;
+                output.Add(result.Changed ? GisSpatial.WithGeometry(result.Item, result.Geometry) : result.Item);
             }
-
-            var changed = geometry is null ? null : Apply(geometry, parameters, GisSpatial.Srs(item));
-            if (changed is null || GisSpatial.IsEmpty(changed))
-            {
-                if (parameters.KeepEmpty)
-                {
-                    output.Add(GisSpatial.WithGeometry(item, null));
-                }
-                continue;
-            }
-            output.Add(GisSpatial.WithGeometry(item, changed));
         }
 
-        return Task.FromResult(PipeNodeResult.FromMain(output));
+        return PipeNodeResult.FromMain(output);
+    }
+
+    /// <summary>Feature by feature from set to set (gView ADR 0006); expressions see each feature as item.</summary>
+    static private async Task<PipeNodeResult> ExecuteOnSetsAsync(IPipeNodeContext context, GisInput input, CancellationToken cancellationToken)
+    {
+        // without {{ }} the parameters are the same for every feature
+        var perFeature = GisExpressions.HasExpressions(context.RawParameters);
+        var geometryInItem = perFeature && GisExpressions.MentionsGeometry(context.RawParameters);
+        var fixedParameters = perFeature ? null : context.GetParameters<GeometryParameters>();
+        var progress = new GisProgress(context.Logger, "processed");
+
+        await using var writer = await GisFeatureSets.CreateAsync(context, cancellationToken: cancellationToken);
+        var index = 0;
+        await foreach (var (item, geometry) in input.FeaturesAsync(geometryInItem, cancellationToken))
+        {
+            progress.Step();
+            var parameters = fixedParameters ?? context.GetParameters<GeometryParameters>(item, index);
+            index++;
+            if (Process(item, geometry, parameters) is { } result)
+            {
+                writer.Add(GisFeature.FromItem(result.Item, result.Changed ? result.Geometry : geometry, useGeometry: true));
+            }
+        }
+        progress.Done();
+        return PipeNodeResult.FromMain([await writer.CompleteAsync(cancellationToken)]);
+    }
+
+    /// <summary>The result for one item, or null when it is dropped; <c>Changed</c> says whether the geometry is new.</summary>
+    static private (PipeItem Item, IGeometry2D? Geometry, bool Changed)? Process(PipeItem item, IGeometry2D? geometry, GeometryParameters parameters)
+    {
+        if (parameters.Operation is GisGeometryOperation.Area or GisGeometryOperation.Length)
+        {
+            GisSpatial.RequireProjected(GisSpatial.Srs(item), parameters.Operation.ToString());
+            var result = item.Clone();
+            var properties = result.Json["properties"] as JsonObject ?? new JsonObject();
+            result.Json["properties"] = properties;
+            var name = string.IsNullOrWhiteSpace(parameters.Property) ? parameters.Operation.ToString().ToLowerInvariant() : parameters.Property.Trim();
+            properties[name] = geometry is null ? null
+                : parameters.Operation == GisGeometryOperation.Area ? geometry.Area() : geometry.Length();
+            return (result, geometry, false);
+        }
+
+        var changed = geometry is null ? null : Apply(geometry, parameters, GisSpatial.Srs(item));
+        if (changed is null || GisSpatial.IsEmpty(changed))
+        {
+            return parameters.KeepEmpty ? (item, null, true) : null;
+        }
+        return (item, changed, true);
     }
 
     static private IGeometry2D? Apply(IGeometry2D geometry, GeometryParameters parameters, int? srs)

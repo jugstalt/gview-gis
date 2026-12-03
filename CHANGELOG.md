@@ -15,6 +15,15 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   (JSON object, e.g. `where=NAME=@name&parameters={"name":"Wien"}`); the values are written as SQL literals (quotes
   doubled, booleans 1/0, null). `where` stays a SQL where clause next to the CQL2 `filter` (not an alias of it);
   `parameters` without `where` or not a JSON object is a 400. OpenAPI lists the parameter; tests.
+- gView.Pipe plugin: feature sets for millions of features ([ADR 0006](docs/adr/0006-feature-sets-in-pipe.md)).
+  Read Features with Output *Feature set (read on demand)* gives one item that stands for the features; Spatial
+  Aggregate, Geometry, Spatial Join and Write Features take it and read the features one by one (WKB, no GeoJSON),
+  a set in gives a set out in the binary store of the run. New node *Feature Set*: Cache (memory or temp folder),
+  To items, From items. Dissolve over a set unites in blocks per group, sorted by the data source where possible;
+  Write Features answers a set with `{ written, failed }` and a set of the failed features, and reads a set of the
+  same data source into the temp folder first. 250,000 polygons Read → Dissolve → Write: 33 s and 160 MB instead of
+  195 s and 6.3 GB, one million 93 s and 220 MB; needs gView.Pipe.Abstraction with `IPipeBinaryStore.CreateAsync` (gview-pipe ADR 0047); tests
+  and `FeatureSetBenchmark`.
 
 ## Changed
 

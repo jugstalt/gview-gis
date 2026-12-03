@@ -1,0 +1,39 @@
+[
+  {
+    "title": "Read once, write twice",
+    "description": "Cache reads a set of Read Features once into the temp folder of the run; the nodes behind read from there instead of the data source each. The folder is deleted when the run ends.",
+    "parameters": { "operation": "cache", "keepIn": "tempFolder" },
+    "input": [
+      { "type": "FeatureSet", "source": "query", "featureClass": "parcel_uses", "srs": 31256, "query": { "featureClass": "parcel_uses", "where": "", "output": "features" } }
+    ],
+    "output": [
+      { "type": "FeatureSet", "source": "file", "count": 2483117, "srs": 31256, "bbox": [ -105211.4, 158032.9, 32115.0, 270114.6 ] }
+    ],
+    "verified": false
+  },
+  {
+    "title": "Look at the first features of a set",
+    "description": "To items makes GeoJSON items of the features, e.g. for If, Set or Code; Limit keeps it to the first ones.",
+    "parameters": { "operation": "toItems", "limit": 1 },
+    "input": [
+      { "type": "FeatureSet", "source": "file", "count": 2, "srs": 31256, "bbox": [ 0, 0, 20, 10 ] }
+    ],
+    "output": [
+      { "type": "Feature", "id": 1, "geometry": { "type": "Polygon", "coordinates": [ [ [ 0, 0 ], [ 10, 0 ], [ 10, 10 ], [ 0, 10 ], [ 0, 0 ] ] ] }, "properties": { "landuse": "meadow" }, "srs": 31256 }
+    ],
+    "verified": false
+  },
+  {
+    "title": "Keep many items on disk",
+    "description": "From items turns GeoJSON items into a feature set, e.g. the result of a Code node before a Spatial Aggregate.",
+    "parameters": { "operation": "fromItems", "keepIn": "tempFolder" },
+    "input": [
+      { "type": "Feature", "geometry": { "type": "Point", "coordinates": [ 10, 20 ] }, "properties": { "name": "A" }, "srs": 31256 },
+      { "type": "Feature", "geometry": { "type": "Point", "coordinates": [ 30, 40 ] }, "properties": { "name": "B" }, "srs": 31256 }
+    ],
+    "output": [
+      { "type": "FeatureSet", "source": "file", "count": 2, "srs": 31256, "bbox": [ 10, 20, 30, 40 ] }
+    ],
+    "verified": false
+  }
+]

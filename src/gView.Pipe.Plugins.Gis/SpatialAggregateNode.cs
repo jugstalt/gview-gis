@@ -1,6 +1,7 @@
 using gView.Pipe.Abstraction;
 using gView.Pipe.Abstraction.Data;
 using gView.Pipe.Abstraction.Nodes;
+using gView.Pipe.Plugins.Gis.FeatureSets;
 using Microsoft.Extensions.Logging;
 using SpatialNET;
 using System.ComponentModel.DataAnnotations;
@@ -73,65 +74,153 @@ public sealed class SpatialAggregateNode : IPipeNode<SpatialAggregateParameters>
 {
     static private readonly Regex AggregatePattern = new(@"^\s*(?<function>[a-z]+)\s*(\(\s*(?<field>[^)]*?)\s*\))?\s*$", RegexOptions.IgnoreCase);
 
-    public Task<PipeNodeResult> ExecuteAsync(IPipeNodeContext context, CancellationToken cancellationToken)
+    public async Task<PipeNodeResult> ExecuteAsync(IPipeNodeContext context, CancellationToken cancellationToken)
     {
-        var items = context.GetInput();
+        var input = GisFeatureSets.Input(context);
+        if (input.IsSets)
+        {
+            return await ExecuteOnSetsAsync(context, input, cancellationToken);
+        }
+
+        var items = input.Items;
         var parameters = context.GetParameters<SpatialAggregateParameters>(items.Count > 0 ? items[0] : null);
         var srs = GisSpatial.CommonSrs(items);
-        var factory = GisSpatial.Factory;
+
+        if (parameters.Operation == GisAggregateOperation.Dissolve)
+        {
+            return PipeNodeResult.FromMain(Dissolve(items, parameters, srs, cancellationToken).Where(f => f.Json["geometry"] is not null));
+        }
 
         var features = items.Select(item => (Item: item, Geometry: GisSpatial.Geometry(item)))
             .Where(f => f.Geometry is not null)
             .Select(f => (f.Item, Geometry: f.Geometry!))
             .ToList();
+        var output = Compute(features, parameters, srs, context);
+        return PipeNodeResult.FromMain(output.Select(r => GisSpatial.Feature(r.Geometry, r.Properties, srs)).Where(f => f.Json["geometry"] is not null));
+    }
 
-        List<PipeItem> output;
+    /// <summary>
+    /// The set is read feature by feature (gView ADR 0006): a dissolve keeps only its groups, the other operations
+    /// keep the geometries they need, not GeoJSON. The result is a feature set again.
+    /// </summary>
+    static private async Task<PipeNodeResult> ExecuteOnSetsAsync(IPipeNodeContext context, GisInput input, CancellationToken cancellationToken)
+    {
+        var parameters = context.GetParameters<SpatialAggregateParameters>();
+        var srs = GisFeatureSets.CommonSrs(input.Items);
+
+        if (parameters.Operation == GisAggregateOperation.Dissolve)
+        {
+            return PipeNodeResult.FromMain([await DissolveSetsAsync(context, input, parameters, srs, cancellationToken)]);
+        }
+
+        var features = new List<(PipeItem Item, IGeometry2D Geometry)>();
+        var progress = new GisProgress(context.Logger, "collected");
+        await foreach (var (item, geometry) in input.FeaturesAsync(cancellationToken: cancellationToken))
+        {
+            progress.Step();
+            if (geometry is not null)
+            {
+                features.Add((item, geometry));
+            }
+        }
+        progress.Done();
+
+        await using var writer = await GisFeatureSets.CreateAsync(context, cancellationToken: cancellationToken);
+        foreach (var (geometry, properties) in Compute(features, parameters, srs, context))
+        {
+            if (!GisSpatial.IsEmpty(geometry))
+            {
+                writer.Add(new GisFeature { Properties = properties, Srs = srs, Wkb = GisFeature.ToWkb(geometry) });
+            }
+        }
+        return PipeNodeResult.FromMain([await writer.CompleteAsync(cancellationToken)]);
+    }
+
+    static private async Task<PipeItem> DissolveSetsAsync(IPipeNodeContext context, GisInput input, SpatialAggregateParameters parameters, int? srs, CancellationToken cancellationToken)
+    {
+        var groupBy = parameters.GroupBy.Select(g => g.Trim()).Where(g => g.Length > 0).ToList();
+        var aggregates = parameters.Aggregates
+            .Where(a => a.Key.Trim().Length > 0)
+            .Select(a => { var (function, field) = ParseAggregate(a.Value); return (Name: a.Key.Trim(), Function: function, Field: field); })
+            .ToList();
+
+        // one set read on demand whose source can sort by the group fields: group by group, each out as soon as it ends
+        var sorted = input.Items.Count == 1 && await GisFeatureSets.CanOrderAsync(context, input.Items[0], groupBy, cancellationToken);
+        while (true)
+        {
+            var dissolve = new GisDissolve(groupBy, aggregates, srs);
+            var progress = new GisProgress(context.Logger, "dissolved");
+            await using var writer = await GisFeatureSets.CreateAsync(context, cancellationToken: cancellationToken);
+            try
+            {
+                await foreach (var feature in input.RawFeaturesAsync(sorted ? groupBy : null, cancellationToken))
+                {
+                    progress.Step();
+                    if (!sorted)
+                    {
+                        dissolve.Add(feature.Properties, feature.Id, feature.Geometry());
+                    }
+                    else if (dissolve.AddSorted(feature.Properties, feature.Id, feature.Geometry()) is { } ended)
+                    {
+                        writer.Add(ended);
+                    }
+                }
+            }
+            catch (GisDissolve.OutOfOrderException)
+            {
+                context.Logger.LogInformation("The data source sorts the group values differently than they compare (e.g. without case); reading again without sorting");
+                sorted = false;
+                continue;
+            }
+
+            foreach (var feature in dissolve.Finish())
+            {
+                writer.Add(feature);
+            }
+            progress.Done();
+            context.Logger.LogInformation("{Groups:N0} group(s), {Features:N0} with a geometry", dissolve.Groups, writer.Count);
+            return await writer.CompleteAsync(cancellationToken);
+        }
+    }
+
+    /// <summary>The operations other than dissolve: new geometries, each with its properties.</summary>
+    static private List<(IGeometry2D? Geometry, JsonObject Properties)> Compute(List<(PipeItem Item, IGeometry2D Geometry)> features, SpatialAggregateParameters parameters,
+        int? srs, IPipeNodeContext context)
+    {
+        var factory = GisSpatial.Factory;
         switch (parameters.Operation)
         {
-            case GisAggregateOperation.Dissolve:
-                output = Dissolve(items, parameters, srs, cancellationToken);
-                break;
             case GisAggregateOperation.UnionAll:
-                output = features.Count == 0 ? [] : [GisSpatial.Feature(features.Select(f => f.Geometry).UnionAll(factory: factory), new JsonObject(), srs)];
-                break;
+                return features.Count == 0 ? [] : [(features.Select(f => f.Geometry).UnionAll(factory: factory), new JsonObject())];
             case GisAggregateOperation.Voronoi:
-                output = Voronoi(features, srs, Clip(parameters, srs));
-                break;
+                return Voronoi(features, Clip(parameters, srs));
             case GisAggregateOperation.Delaunay:
-                output = features.Count == 0 ? []
+                return features.Count == 0 ? []
                     : GisSpatial.MultiPoint(features.SelectMany(f => GisSpatial.Coordinates(f.Geometry))).DelaunayTriangles(factory)
-                        .Select(triangle => GisSpatial.Feature(triangle, new JsonObject(), srs)).ToList();
-                break;
+                        .Select(triangle => ((IGeometry2D?)triangle, new JsonObject())).ToList();
             case GisAggregateOperation.ConvexHull:
-                output = features.Count == 0 ? []
-                    : [GisSpatial.Feature(GisSpatial.MultiPoint(features.SelectMany(f => GisSpatial.Coordinates(f.Geometry))).ConvexHull(factory), new JsonObject(), srs)];
-                break;
+                return features.Count == 0 ? []
+                    : [(GisSpatial.MultiPoint(features.SelectMany(f => GisSpatial.Coordinates(f.Geometry))).ConvexHull(factory), new JsonObject())];
             case GisAggregateOperation.ConcaveHull:
-                output = features.Count == 0 ? []
-                    : [GisSpatial.Feature(GisSpatial.MultiPoint(features.SelectMany(f => GisSpatial.Coordinates(f.Geometry))).ConcaveHullByRatio(parameters.EdgeLengthRatio, factory: factory), new JsonObject(), srs)];
-                break;
+                return features.Count == 0 ? []
+                    : [(GisSpatial.MultiPoint(features.SelectMany(f => GisSpatial.Coordinates(f.Geometry))).ConcaveHullByRatio(parameters.EdgeLengthRatio, factory: factory), new JsonObject())];
             case GisAggregateOperation.LineMerge:
                 var lines = features.Select(f => f.Geometry).OfType<IPolyline2D>().ToList();
-                output = lines.Count == 0 ? [] : [GisSpatial.Feature(lines.UnionAll(factory: factory).LineMerge(factory: factory), new JsonObject(), srs)];
-                break;
+                return lines.Count == 0 ? [] : [(lines.UnionAll(factory: factory).LineMerge(factory: factory), new JsonObject())];
             case GisAggregateOperation.Polygonize:
                 var boundaries = features.Select(f => f.Geometry).OfType<IPolyline2D>().ToList();
                 if (boundaries.Count == 0)
                 {
-                    output = [];
-                    break;
+                    return [];
                 }
                 // the union nodes the lines where they cross, so enclosed areas are found
                 var noded = (IPolyline2D)boundaries.UnionAll(factory: factory);
                 var polygons = noded.Polygonize(factory);
                 context.Logger.LogInformation("{Polygons} polygon(s) enclosed by {Lines} line(s)", polygons.Count, boundaries.Count);
-                output = polygons.Select(polygon => GisSpatial.Feature(polygon, new JsonObject(), srs)).ToList();
-                break;
+                return polygons.Select(polygon => ((IGeometry2D?)polygon, new JsonObject())).ToList();
             default:
                 throw new PipeException($"Unknown operation {parameters.Operation}");
         }
-
-        return Task.FromResult(PipeNodeResult.FromMain(output.Where(f => f.Json["geometry"] is not null)));
     }
 
     static private List<PipeItem> Dissolve(IReadOnlyList<PipeItem> items, SpatialAggregateParameters parameters, int? srs, CancellationToken cancellationToken)
@@ -168,7 +257,7 @@ public sealed class SpatialAggregateNode : IPipeNode<SpatialAggregateParameters>
     static private JsonNode? Value(PipeItem item, string field)
         => GisSpatial.Properties(item)[field] ?? (field.Equals("id", StringComparison.OrdinalIgnoreCase) ? item.Json["id"] : null);
 
-    static private (string Function, string? Field) ParseAggregate(string text)
+    static internal (string Function, string? Field) ParseAggregate(string text)
     {
         var match = AggregatePattern.Match(text ?? "");
         var function = match.Groups["function"].Value.ToLowerInvariant();
@@ -200,7 +289,7 @@ public sealed class SpatialAggregateNode : IPipeNode<SpatialAggregateParameters>
         };
     }
 
-    static private double? Number(JsonNode? value)
+    static internal double? Number(JsonNode? value)
         => value is JsonValue v && double.TryParse(v.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var number) ? number : null;
 
     // the clip polygon of Voronoi: a polygon or a bounding box in the srs of the items
@@ -250,7 +339,7 @@ public sealed class SpatialAggregateNode : IPipeNode<SpatialAggregateParameters>
     }
 
     // the cell keeps the properties of the point (site) it belongs to
-    static private List<PipeItem> Voronoi(List<(PipeItem Item, IGeometry2D Geometry)> features, int? srs, IPolygon2D? clip)
+    static private List<(IGeometry2D? Geometry, JsonObject Properties)> Voronoi(List<(PipeItem Item, IGeometry2D Geometry)> features, IPolygon2D? clip)
     {
         var sites = new Dictionary<Coordinate, PipeItem>();
         foreach (var (item, geometry) in features)
@@ -270,7 +359,7 @@ public sealed class SpatialAggregateNode : IPipeNode<SpatialAggregateParameters>
             .Select(cell =>
             {
                 var site = sites.TryGetValue(new Coordinate(cell.Site.X, cell.Site.Y), out var item) ? item : null;
-                return GisSpatial.Feature(cell.Cell, site is null ? new JsonObject() : (JsonObject)GisSpatial.Properties(site).DeepClone(), srs);
+                return ((IGeometry2D?)cell.Cell, site is null ? new JsonObject() : (JsonObject)GisSpatial.Properties(site).DeepClone());
             })
             .ToList();
     }
