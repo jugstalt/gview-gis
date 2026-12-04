@@ -1,0 +1,72 @@
+[
+  {
+    "title": "Terrain height of shafts",
+    "description": "Each shaft gets the height of the DEM under it, between the cell centres; a shaft outside the DEM gets null and stays. The credential dem is a folder of 1 km GeoTIFF tiles.",
+    "parameters": { "credentialId": "dem", "operation": "valueAtPoint", "property": "height", "interpolation": "bilinear" },
+    "input": [
+      { "type": "Feature", "id": 101, "geometry": { "type": "Point", "coordinates": [ 2512.4, 341870.2 ] }, "properties": { "shaft": "S-101" }, "srs": 31256 },
+      { "type": "Feature", "id": 102, "geometry": { "type": "Point", "coordinates": [ 2610.0, 341902.7 ] }, "properties": { "shaft": "S-102" }, "srs": 31256 }
+    ],
+    "output": [
+      { "type": "Feature", "id": 101, "geometry": { "type": "Point", "coordinates": [ 2512.4, 341870.2 ] }, "properties": { "shaft": "S-101", "height": 412.37 }, "srs": 31256 },
+      { "type": "Feature", "id": 102, "geometry": { "type": "Point", "coordinates": [ 2610.0, 341902.7 ] }, "properties": { "shaft": "S-102", "height": 409.82 }, "srs": 31256 }
+    ],
+    "verified": false
+  },
+  {
+    "title": "Height profile of a planned pipe",
+    "description": "The pipe is sampled every metre and at its vertices: lowest and highest point, mean, and the sums of the rises and falls along it. Profile Array adds [distance, height] pairs for a chart; Items would give one point per sample instead.",
+    "parameters": { "credentialId": "dem", "operation": "lineProfile", "property": "height", "step": 1, "profile": "array" },
+    "input": [
+      { "type": "Feature", "id": 7, "geometry": { "type": "LineString", "coordinates": [ [ 2500, 341800 ], [ 2503, 341800 ] ] }, "properties": { "pipe": "W-7" }, "srs": 31256 }
+    ],
+    "output": [
+      {
+        "type": "Feature", "id": 7, "geometry": { "type": "LineString", "coordinates": [ [ 2500, 341800 ], [ 2503, 341800 ] ] },
+        "properties": {
+          "pipe": "W-7",
+          "height": {
+            "min": 410.1, "max": 411.4, "mean": 410.7, "start": 410.6, "end": 410.1, "ascent": 0.8, "descent": 1.3,
+            "profile": [ [ 0, 410.6 ], [ 1, 411.4 ], [ 2, 410.7 ], [ 3, 410.1 ] ]
+          }
+        },
+        "srs": 31256
+      }
+    ],
+    "verified": false
+  },
+  {
+    "title": "Sealed ground per parcel",
+    "description": "The cells of a land cover raster whose centre lies inside the parcel, with count and share per class (1 sealed, 2 green); Max cells stops a polygon that would read too much of the raster.",
+    "parameters": { "credentialId": "landCover", "operation": "zonalStatistics", "property": "cover", "classes": true },
+    "input": [
+      { "type": "Feature", "id": 1, "geometry": { "type": "Polygon", "coordinates": [ [ [ 0, 0 ], [ 4, 0 ], [ 4, 4 ], [ 0, 4 ], [ 0, 0 ] ] ] }, "properties": { "parcel": "1/1" }, "srs": 31256 }
+    ],
+    "output": [
+      {
+        "type": "Feature", "id": 1, "geometry": { "type": "Polygon", "coordinates": [ [ [ 0, 0 ], [ 4, 0 ], [ 4, 4 ], [ 0, 4 ], [ 0, 0 ] ] ] },
+        "properties": {
+          "parcel": "1/1",
+          "cover": {
+            "count": 16, "min": 1, "max": 2, "mean": 1.25, "sum": 20, "nodata": 0,
+            "classes": { "1": { "count": 12, "share": 0.75 }, "2": { "count": 4, "share": 0.25 } }
+          }
+        },
+        "srs": 31256
+      }
+    ],
+    "verified": false
+  },
+  {
+    "title": "Height from an uploaded raster",
+    "description": "The raster travels with the item, e.g. a GeoTIFF uploaded with a form, in its attachment data; points get the value of the cell under them.",
+    "parameters": { "source": "file", "attachment": "data", "operation": "valueAtPoint", "interpolation": "nearest" },
+    "input": [
+      { "type": "Feature", "geometry": { "type": "Point", "coordinates": [ 2.5, 2.5 ] }, "properties": {}, "srs": 31256 }
+    ],
+    "output": [
+      { "type": "Feature", "geometry": { "type": "Point", "coordinates": [ 2.5, 2.5 ] }, "properties": { "value": 20 }, "srs": 31256 }
+    ],
+    "verified": false
+  }
+]

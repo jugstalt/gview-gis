@@ -84,7 +84,10 @@ internal sealed class GisFeature
             null => null,
             IPolygon { RingCount: 0 } or IPolyline { PathCount: 0 } => null,
             IMultiPoint { PointCount: 0 } => null,
-            _ => OGC.GeometryToWKB(geometry, 0, OGC.WkbByteOrder.Ndr)
+            // gView writes the points of a multipoint without their own header, which WKB readers (its own too) expect
+            IMultiPoint points => ToWkb(GisSpatial.Factory.CreateMultiPoint(
+                Enumerable.Range(0, points.PointCount).Select(i => new SpatialNET.Coordinate(points[i].X, points[i].Y)).ToArray(), null)),
+            _ =>OGC.GeometryToWKB(geometry, 0, OGC.WkbByteOrder.Ndr)
         };
     }
 

@@ -84,6 +84,15 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   Overlapping lines, Pseudo nodes and Duplicates, the optional input End points (excuses dangles and pseudo nodes),
   and the outputs Valid, Invalid (`topology_issues`) and Issues (one feature per issue with `rule`, `ids`, `area` or
   `length`); it never changes geometry. Items and record sets; tests on small geometries.
+- gView.Pipe plugin: raster values and heights ([ADR 0015](docs/adr/0015-pipe-raster-values-and-heights.md)).
+  Credential type *Raster*: a file, a folder of tiles (*Pattern*, subfolders included; the headers are indexed in
+  memory and read again when a file changes; tiles with another srs or cell size are left out with a warning) or the
+  URL of a Cloud Optimized GeoTIFF, with *Srs*, *Band* and *No data*. New node *Raster Value* with *Source* Credential
+  or File: *Value at point* (a multipoint gets an array, lines and polygons their point on surface), *Line profile*
+  (every *Step* and at the vertices: min, max, mean, start, end, ascent, descent; *Profile* Array or one point item per
+  sample) and *Zonal statistics* (cells whose centre lies inside: count, min, max, mean, sum, nodata, *Classes* with
+  count and share; *Max cells* fails before reading); *Interpolation* Bilinear or Nearest; no data and points outside
+  give null. Items and record sets, read through `gView.DataSources.RasterNet`; tests with ASCII grids.
 - Render Map and Seed Tile Cache through gView Server ([ADR 0013](docs/adr/0013-pipe-render-map-and-seed-tile-cache-over-http.md)).
   gView.Pipe plugin: credential type *gView Server* (URL, client id and secret, timeout) and the nodes *Render Map*
   (a map per item, around all items or of a fixed box, as PNG, JPEG or a one-page PDF with a title; the items
@@ -124,6 +133,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## Fixed
 
+- gView.Pipe plugin: Reproject of a multipoint failed ("Element count … does not fit"): gView writes the points of a
+  multipoint into WKB without their own header; the plugin writes them as standard WKB now.
 - Carto status bar: the tile scale menu (the triangle next to "Tile 1:…") did not open; with MudBlazor 9 the custom
   activator opens it itself now. An open menu also shrank with every mouse move over the map (the status bar renders
   for the coordinates and repositioned it); the menu is a component of its own (`TileScaleMenu`) that only renders

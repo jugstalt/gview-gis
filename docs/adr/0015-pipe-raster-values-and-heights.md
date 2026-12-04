@@ -52,3 +52,13 @@ New node **Raster Value** (category GIS), *Operation*:
 - `gView.Pipe.Plugins.Gis` references `gView.DataSources.RasterNet`; no new library.
 - Tests with small ASCII grids written in the test (RasterNet reads them but writes no GeoTIFF; the GeoTIFF reader itself is tested in RasterNet): a slope for bilinear values and profiles, a class raster for zonal statistics, two tiles with a seam, no data, a point outside, another srs.
 - Docs (en and de) on the GIS page: the credential, the three operations with an example each, and recipes: heights of shafts (Read Features → Raster Value → Write Features), the profile of a planned pipe, the share of sealed ground per parcel.
+
+## Notes from the implementation
+
+- The tiles of a folder are one grid: its origin is the upper left corner of all tiles, its cell size theirs. A cell of that grid is read from the tile its centre falls in, so tiles needn't be aligned to each other to the last digit. Tiles must be north-up; a single raster may be rotated, except for Zonal statistics.
+- When the folder has tiles of different srs or cell size, the ones most tiles share win; the others are left out and named in the warning. Files that can't be read are left out the same way.
+- Bilinear interpolation weights only the four cells that have a value; the point itself is no data only when the cell under it is. At the edge of a raster the cells outside don't count.
+- Zonal statistics finds the cells by scan lines over all rings (even-odd), so holes and multipolygons need no extra step. Cells outside the raster, or in a folder where no tile lies, aren't counted, not even as `nodata`. *Classes* stops at 10,000 different values per polygon: it's meant for class rasters.
+- The samples of a profile are at multiples of *Step* from the start of the line and at every vertex; a multiline continues the distance from part to part. `mean` is the mean of the samples. With *Profile* Items the line itself isn't in the output, only its samples.
+- Cells are read in chunks of 256 × 256 per tile; a run keeps the last 64 chunks, and the tiles it opened stay open until the node ends.
+- Projecting a multipoint through gView failed because gView writes the points of a multipoint into WKB without their own header. The plugin writes multipoints as standard WKB now, which fixes Reproject of multipoints too.

@@ -82,6 +82,18 @@ public sealed class GeometryConversionTests
     }
 
     [Fact]
+    public async Task Reproject_keeps_the_points_of_a_multipoint()
+    {
+        var wgs84 = Assert.Single(await GeometryAsync(new { operation = "reproject", targetSrs = 4326 },
+            Feature("""{"type":"MultiPoint","coordinates":[[0,340000],[1000,341000]]}""")));
+
+        var points = wgs84["geometry"]!["coordinates"]!.AsArray();
+        Assert.Equal(2, points.Count);
+        Assert.InRange(points[0]![0]!.GetValue<double>(), 16.3, 16.4);
+        Assert.True(points[1]![0]!.GetValue<double>() > points[0]![0]!.GetValue<double>());
+    }
+
+    [Fact]
     public async Task The_map_preview_projects_like_Reproject_and_leaves_broken_geometries_null()
     {
         var point = Feature("""{"type":"Point","coordinates":[0,340000]}""");
