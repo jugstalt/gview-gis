@@ -38,6 +38,14 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   in Morton order, in blocks of 1,000 on all processors (*Threads*, Advanced) and then 16 results at a time, with one
   grid, so borders shared by neighbours cancel in SpatialNET before the overlay. The land use of a cadastre (3.1
   million polygons, 26 groups) in 14 minutes instead of more than four hours; needs SpatialNET 0.10.0-preview.10.
+- gView.Pipe plugin: converting, projecting and checking geometries ([ADR 0009](docs/adr/0009-pipe-geometry-conversion-validation-and-projection.md)).
+  New node *Geometry Fields*: Point from X/Y (decimal comma accepted), From WKT and From WKB (hex or Base64; EWKT
+  and EWKB set the srs), To X/Y, To WKT and To WKB (hex), flat rows to features and back. New node *Validate
+  Geometry*: outputs Valid and Invalid with the reason (`SelfIntersection at x y`), optionally one point per issue,
+  missing geometries, duplicate vertices and short segments. Geometry node: *Reproject* through gView with the srs of
+  the item (*Source srs* for items without one) and optional datum grid shifts (`.gsb` in `PROJ_LIB`), *Bounding
+  box*, *Vertices*, *Vertex count* and *Grid* (rectangles or hexagons, row and col from the origin of the srs, *Max
+  cells*). All on items and record sets; examples and tests.
 - gView.Pipe plugin, Geometry node: *Split parts* (one item per part of a multipart geometry, with its holes and the
   properties; *Min area* drops slivers, *Property* numbers the parts) and *Remove holes* (fills holes smaller than
   *Min area*), for items and feature sets, e.g. the single forests of a dissolve for rendering at every scale; tests.

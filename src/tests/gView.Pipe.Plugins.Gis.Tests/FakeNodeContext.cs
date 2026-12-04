@@ -22,6 +22,9 @@ internal sealed class FakeNodeContext(object parameters, IReadOnlyDictionary<str
         : this(parameters, new Dictionary<string, IReadOnlyList<JsonObject>> { [PipePorts.Main] = input }, credentials) { }
 
     public string WorkflowId => "test";
+
+    /// <summary>The error setting of the node, which nodes on record sets apply per record.</summary>
+    public gView.Pipe.Abstraction.Workflows.PipeNodeErrorMode ErrorMode { get; init; } = gView.Pipe.Abstraction.Workflows.PipeNodeErrorMode.Stop;
     public string WorkflowName => "test";
     public string ExecutionId => "test";
     public string NodeId => "node";

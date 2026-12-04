@@ -1,0 +1,48 @@
+[
+  {
+    "title": "Find the self-intersecting parcels before writing them",
+    "description": "A bow tie crosses itself at 5 5; it goes to Invalid with the reason, the square to Valid.",
+    "parameters": { "reasonProperty": "invalid_reason" },
+    "input": [
+      { "type": "Feature", "geometry": { "type": "Polygon", "coordinates": [ [ [ 0, 0 ], [ 10, 0 ], [ 10, 10 ], [ 0, 10 ], [ 0, 0 ] ] ] }, "properties": { "parcel": "1" }, "srs": 31256 },
+      { "type": "Feature", "geometry": { "type": "Polygon", "coordinates": [ [ [ 0, 0 ], [ 10, 10 ], [ 10, 0 ], [ 0, 10 ], [ 0, 0 ] ] ] }, "properties": { "parcel": "2" }, "srs": 31256 }
+    ],
+    "output": {
+      "valid": [
+        { "type": "Feature", "geometry": { "type": "Polygon", "coordinates": [ [ [ 0, 0 ], [ 10, 0 ], [ 10, 10 ], [ 0, 10 ], [ 0, 0 ] ] ] }, "properties": { "parcel": "1" }, "srs": 31256 }
+      ],
+      "invalid": [
+        { "type": "Feature", "geometry": { "type": "Polygon", "coordinates": [ [ [ 0, 0 ], [ 10, 10 ], [ 10, 0 ], [ 0, 10 ], [ 0, 0 ] ] ] }, "properties": { "parcel": "2", "invalid_reason": "SelfIntersection at 5 5" }, "srs": 31256 }
+      ]
+    },
+    "verified": false
+  },
+  {
+    "title": "A point per issue for a map of the errors",
+    "description": "Issue points gives one item per issue, with the point where it is instead of the geometry.",
+    "parameters": { "issuePoints": true, "reasonProperty": "issue" },
+    "input": [
+      { "type": "Feature", "geometry": { "type": "Polygon", "coordinates": [ [ [ 0, 0 ], [ 10, 10 ], [ 10, 0 ], [ 0, 10 ], [ 0, 0 ] ] ] }, "properties": { "parcel": "2" }, "srs": 31256 }
+    ],
+    "output": {
+      "invalid": [
+        { "type": "Feature", "geometry": { "type": "Point", "coordinates": [ 5, 5 ] }, "properties": { "parcel": "2", "issue": "SelfIntersection at 5 5" }, "srs": 31256 }
+      ]
+    },
+    "verified": false
+  },
+  {
+    "title": "Lines with segments shorter than 1 cm",
+    "description": "Duplicate vertices and Min segment length find what is valid for the OGC but troubles a network or a CAD export.",
+    "parameters": { "duplicateVertices": true, "minSegmentLength": 0.01 },
+    "input": [
+      { "type": "Feature", "geometry": { "type": "LineString", "coordinates": [ [ 0, 0 ], [ 50, 0 ], [ 50.005, 0 ], [ 100, 0 ] ] }, "properties": { "pipe": "W-17" }, "srs": 31256 }
+    ],
+    "output": {
+      "invalid": [
+        { "type": "Feature", "geometry": { "type": "LineString", "coordinates": [ [ 0, 0 ], [ 50, 0 ], [ 50.005, 0 ], [ 100, 0 ] ] }, "properties": { "pipe": "W-17", "invalid_reason": "ShortSegment at 50.005 0" }, "srs": 31256 }
+      ]
+    },
+    "verified": false
+  }
+]

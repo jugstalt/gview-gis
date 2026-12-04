@@ -147,5 +147,56 @@
       }
     ],
     "verified": false
+  },
+  {
+    "title": "Points from GPS to the Austrian MGI Lambert",
+    "description": "Reproject uses the srs of the item; Source srs (Advanced) is only for items without one. A datum grid such as AT_GIS_GRID.gsb makes it accurate to the centimetre.",
+    "parameters": { "operation": "reproject", "targetSrs": 31287 },
+    "input": [
+      { "type": "Feature", "geometry": { "type": "Point", "coordinates": [ 16.3725, 48.2085 ] }, "properties": { "name": "Stephansdom" }, "srs": 4326 }
+    ],
+    "output": [
+      { "type": "Feature", "geometry": { "type": "Point", "coordinates": [ 625470.3, 483606.2 ] }, "properties": { "name": "Stephansdom" }, "srs": 31287 }
+    ],
+    "ignore": [ "geometry" ],
+    "verified": false
+  },
+  {
+    "title": "The vertices of a line as numbered points",
+    "description": "Property is a prefix here: with p_ the fields are p_vertex and p_part.",
+    "parameters": { "operation": "vertices", "property": "p_" },
+    "input": [
+      { "type": "Feature", "geometry": { "type": "LineString", "coordinates": [ [ 0, 0 ], [ 10, 0 ], [ 10, 5 ] ] }, "properties": { "pipe": "W-17" }, "srs": 31256 }
+    ],
+    "output": [
+      { "type": "Feature", "geometry": { "type": "Point", "coordinates": [ 0, 0 ] }, "properties": { "pipe": "W-17", "p_vertex": 1, "p_part": 1 }, "srs": 31256 },
+      { "type": "Feature", "geometry": { "type": "Point", "coordinates": [ 10, 0 ] }, "properties": { "pipe": "W-17", "p_vertex": 2, "p_part": 1 }, "srs": 31256 },
+      { "type": "Feature", "geometry": { "type": "Point", "coordinates": [ 10, 5 ] }, "properties": { "pipe": "W-17", "p_vertex": 3, "p_part": 1 }, "srs": 31256 }
+    ],
+    "verified": false
+  },
+  {
+    "title": "The bounding box of a district",
+    "parameters": { "operation": "boundingBox" },
+    "input": [
+      { "type": "Feature", "geometry": { "type": "Polygon", "coordinates": [ [ [ 0, 0 ], [ 30, 5 ], [ 10, 20 ], [ 0, 0 ] ] ] }, "properties": { "district": "7" }, "srs": 31256 }
+    ],
+    "output": [
+      { "type": "Feature", "geometry": { "type": "Polygon", "coordinates": [ [ [ 0, 0 ], [ 30, 0 ], [ 30, 20 ], [ 0, 20 ], [ 0, 0 ] ] ] }, "properties": { "district": "7" }, "srs": 31256 }
+    ],
+    "verified": false
+  },
+  {
+    "title": "A 1 km grid over a district",
+    "description": "One item per cell with row and col, counted from the origin of the srs, so grids of neighbouring districts fit together. Only intersecting drops the cells that don't touch the district.",
+    "parameters": { "operation": "grid", "cellSize": 1000, "gridShape": "rectangle" },
+    "input": [
+      { "type": "Feature", "geometry": { "type": "Polygon", "coordinates": [ [ [ 100, 100 ], [ 1900, 100 ], [ 1900, 900 ], [ 100, 900 ], [ 100, 100 ] ] ] }, "properties": { "district": "7" }, "srs": 31256 }
+    ],
+    "output": [
+      { "type": "Feature", "geometry": { "type": "Polygon", "coordinates": [ [ [ 0, 0 ], [ 1000, 0 ], [ 1000, 1000 ], [ 0, 1000 ], [ 0, 0 ] ] ] }, "properties": { "district": "7", "row": 0, "col": 0 }, "srs": 31256 },
+      { "type": "Feature", "geometry": { "type": "Polygon", "coordinates": [ [ [ 1000, 0 ], [ 2000, 0 ], [ 2000, 1000 ], [ 1000, 1000 ], [ 1000, 0 ] ] ] }, "properties": { "district": "7", "row": 0, "col": 1 }, "srs": 31256 }
+    ],
+    "verified": false
   }
 ]

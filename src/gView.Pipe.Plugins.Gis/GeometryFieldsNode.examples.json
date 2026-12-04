@@ -1,0 +1,51 @@
+[
+  {
+    "title": "Points from the lon and lat columns of a CSV file",
+    "description": "Each row becomes a point feature in EPSG:4326; Remove source fields drops lon and lat from the properties.",
+    "parameters": { "operation": "pointFromXY", "xField": "lon", "yField": "lat", "srs": 4326, "removeSourceFields": true },
+    "input": [
+      { "name": "Stephansdom", "lon": 16.3725, "lat": 48.2085 },
+      { "name": "Schloss Eggenberg", "lon": "15,3907", "lat": "47,0738" }
+    ],
+    "output": [
+      { "type": "Feature", "geometry": { "type": "Point", "coordinates": [ 16.3725, 48.2085 ] }, "properties": { "name": "Stephansdom" }, "srs": 4326 },
+      { "type": "Feature", "geometry": { "type": "Point", "coordinates": [ 15.3907, 47.0738 ] }, "properties": { "name": "Schloss Eggenberg" }, "srs": 4326 }
+    ],
+    "verified": false
+  },
+  {
+    "title": "Geometries from a WKT column of a SQL query",
+    "description": "An SRID= prefix (EWKT) sets the srs of the feature.",
+    "parameters": { "operation": "fromWkt", "field": "shape", "removeSourceFields": true },
+    "input": [
+      { "parcel": "112/4", "shape": "SRID=31256;POLYGON ((0 0, 20 0, 20 10, 0 10, 0 0))" }
+    ],
+    "output": [
+      { "type": "Feature", "geometry": { "type": "Polygon", "coordinates": [ [ [ 0, 0 ], [ 20, 0 ], [ 20, 10 ], [ 0, 10 ], [ 0, 0 ] ] ] }, "properties": { "parcel": "112/4" }, "srs": 31256 }
+    ],
+    "verified": false
+  },
+  {
+    "title": "Points to x and y columns for a CSV file",
+    "description": "Flatten makes plain rows of the properties, ready for Write CSV.",
+    "parameters": { "operation": "toXY", "xField": "x", "yField": "y" },
+    "input": [
+      { "type": "Feature", "geometry": { "type": "Point", "coordinates": [ 2500.5, 340100.25 ] }, "properties": { "name": "Shaft 7" }, "srs": 31256 }
+    ],
+    "output": [
+      { "name": "Shaft 7", "x": 2500.5, "y": 340100.25 }
+    ],
+    "verified": false
+  },
+  {
+    "title": "The geometry as WKT for a table without spatial types",
+    "parameters": { "operation": "toWkt", "field": "wkt" },
+    "input": [
+      { "type": "Feature", "geometry": { "type": "LineString", "coordinates": [ [ 0, 0 ], [ 100, 0 ] ] }, "properties": { "street": "Hauptstraße" }, "srs": 31256 }
+    ],
+    "output": [
+      { "street": "Hauptstraße", "wkt": "LINESTRING (0 0, 100 0)" }
+    ],
+    "verified": false
+  }
+]
