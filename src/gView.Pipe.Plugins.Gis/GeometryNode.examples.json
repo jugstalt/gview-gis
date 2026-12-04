@@ -198,5 +198,17 @@
       { "type": "Feature", "geometry": { "type": "Polygon", "coordinates": [ [ [ 1000, 0 ], [ 2000, 0 ], [ 2000, 1000 ], [ 1000, 1000 ], [ 1000, 0 ] ] ] }, "properties": { "district": "7", "row": 0, "col": 1 }, "srs": 31256 }
     ],
     "verified": false
+  },
+  {
+    "title": "Round to centimetres before comparing two deliveries",
+    "description": "Snap to grid with Grid size 0.01: the coordinates become multiples of 1 cm, so Equals of Spatial Join and Compare Datasets ignore the last digits.",
+    "parameters": { "operation": "snapToGrid", "gridSize": 0.01 },
+    "input": [
+      { "type": "Feature", "geometry": { "type": "LineString", "coordinates": [ [ 1.234, 5.678 ], [ 3.001, 4.999 ] ] }, "properties": { "line": "L-1" }, "srs": 31256 }
+    ],
+    "output": [
+      { "type": "Feature", "geometry": { "type": "LineString", "coordinates": [ [ 1.23, 5.68 ], [ 3, 5 ] ] }, "properties": { "line": "L-1" }, "srs": 31256 }
+    ],
+    "verified": false
   }
 ]

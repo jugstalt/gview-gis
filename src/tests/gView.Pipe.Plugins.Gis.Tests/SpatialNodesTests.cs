@@ -191,7 +191,7 @@ public class SpatialNodesTests
     [Fact]
     public async Task Join_nearest_respects_max_distance()
     {
-        var result = await JoinAsync(new { operation = "join", relation = "nearest", maxDistance = 20, keepUnmatched = false },
+        var result = await JoinAsync(new { operation = "join", relation = "nearest", maxDistance = 20, unmatched = "drop" },
             [Feature("""{"type":"Point","coordinates":[0,0]}""", """{"name":"a"}"""), Feature("""{"type":"Point","coordinates":[100,0]}""", """{"name":"b"}""")],
             [Feature("""{"type":"Point","coordinates":[10,0]}""", """{"pole":"P-1"}"""), Feature("""{"type":"Point","coordinates":[15,0]}""", """{"pole":"P-2"}""")]);
 

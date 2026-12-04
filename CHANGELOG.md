@@ -54,6 +54,13 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   files live in `<temp>/gview-pipe-gis/<execution>/<guid>` while the node runs; ZIPs are unpacked only there,
   without `..` entries, within 4 GB and 10,000 entries. The gView Datasource credential gets the types GeoJSON and
   GML. Write Features and Copy flush file databases (GML) after writing. Examples and tests.
+- gView.Pipe plugin: spatial relations, k nearest, snapping and noding ([ADR 0011](docs/adr/0011-pipe-spatial-relations-snapping-and-noding.md)).
+  Spatial Join (version 2) joins also by *Touches*, *Crosses*, *Overlaps*, *Equals*, *Covers* and *Covered by*;
+  *Unmatched* (Keep, Drop, Output with a port Unmatched) replaces *Keep unmatched*, migrated. *Nearest* gets *Count*
+  with `<prefix>distance` and `<prefix>rank` and searches the spatial index. New operation *Snap* (Vertices or Ends,
+  *Tolerance*, `<prefix>snapped`); *Cut* also splits lines at overlay points. Spatial Aggregate: *Node lines* (split
+  at crossings and junctions, `part`, *Tolerance* closes undershoots) and *Snap together* (in input order). Geometry:
+  *Snap to grid*. On items and record sets; examples and tests.
 - gView.Pipe plugin, Geometry node: *Split parts* (one item per part of a multipart geometry, with its holes and the
   properties; *Min area* drops slivers, *Property* numbers the parts) and *Remove holes* (fills holes smaller than
   *Min area*), for items and feature sets, e.g. the single forests of a dissolve for rendering at every scale; tests.

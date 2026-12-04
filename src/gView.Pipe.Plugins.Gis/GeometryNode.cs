@@ -65,7 +65,10 @@ public enum GisGeometryOperation
     VertexCount,
 
     [PipeEnumValue("Covers the geometry with cells of Cell size, rectangles or hexagons: one item per cell with row and col, e.g. a 1 km grid over a district. Needs a projected srs")]
-    Grid
+    Grid,
+
+    [PipeEnumValue("Rounds the coordinates to multiples of Grid size, e.g. 0.01 for centimetres, before Equals or Compare Datasets; collapsed parts are removed", Label = "Snap to grid")]
+    SnapToGrid
 }
 
 public enum GisGridShape
@@ -199,6 +202,11 @@ public sealed class GeometryParameters
     [Range(0, int.MaxValue)]
     public int MaxCells { get; set; } = 100_000;
 
+    [PipeParameter(Label = "Grid size", Order = 24, Expressions = false, ShowWhen = nameof(Operation), ShowWhenValues = ["snapToGrid"],
+        Description = "The coordinates become multiples of it, in units of the srs, e.g. 0.01 for centimetres or 0.000001 in EPSG:4326")]
+    [Range(0, double.MaxValue)]
+    public double GridSize { get; set; } = 0.01;
+
     [PipeParameter(Label = "Keep empty results", Order = 10, Expressions = false, Advanced = true,
         Description = "Keeps items whose result is empty with geometry null, e.g. a negative buffer of a thin polygon; else they are dropped")]
     public bool KeepEmpty { get; set; }
@@ -207,7 +215,7 @@ public sealed class GeometryParameters
 [PipeNode("5a8e2c41-7b3d-4f9a-b1e6-0c4d8f2a6e93", "Geometry",
     Category = "GIS",
     Description = "Changes the geometry of each GeoJSON item: buffer, offset curve, smooth, point at a distance, centroid, hull, simplify, make valid, densify, "
-                  + "remove holes, reproject, bounding box; splits it into its parts, vertices or grid cells; or writes its area, length or vertex count into a property. "
+                  + "remove holes, reproject, bounding box, snap to grid; splits it into its parts, vertices or grid cells; or writes its area, length or vertex count into a property. "
                   + "Works on the coordinates of the items with SpatialNET.")]
 [PipeNodeExamples]
 public sealed class GeometryNode : IPipeNode<GeometryParameters>, IPipeParameterOptions
@@ -515,6 +523,12 @@ public sealed class GeometryNode : IPipeNode<GeometryParameters>, IPipeParameter
                     GisSpatial.RequireProjected(srs, "Point at distance with a side offset");
                 }
                 return line.Interpolate(position, side) is { } at ? GisSpatial.Point(at) : null;
+            case GisGeometryOperation.SnapToGrid:
+                if (parameters.GridSize <= 0)
+                {
+                    throw new PipeException("Grid size must be greater than 0");
+                }
+                return geometry.SnapToGrid(parameters.GridSize, factory);
             default:
                 throw new PipeException($"Unknown operation {parameters.Operation}");
         }

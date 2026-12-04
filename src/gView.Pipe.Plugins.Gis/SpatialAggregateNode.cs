@@ -35,7 +35,13 @@ public enum GisAggregateOperation
     LineMerge,
 
     [PipeEnumValue("One polygon per area enclosed by the lines, e.g. parcels from boundary lines; lines that enclose nothing are left out")]
-    Polygonize
+    Polygonize,
+
+    [PipeEnumValue("Splits each line where another line crosses it or ends on it, one item per piece with the properties of its line, e.g. a network before Network Trace; with Tolerance loose ends are moved onto the line first", Label = "Node lines")]
+    NodeLines,
+
+    [PipeEnumValue("Snaps the features to each other within Tolerance, in input order: each onto those before it, e.g. the parcels of one delivery so neighbours share their borders. Needs a projected srs", Label = "Snap together")]
+    SnapTogether
 }
 
 public sealed class SpatialAggregateParameters
@@ -68,12 +74,25 @@ public sealed class SpatialAggregateParameters
     [PipeParameter(Label = "Clip geometry SRS", Order = 6, ShowWhen = nameof(Operation), ShowWhenValues = ["voronoi"],
         Description = "EPSG code of the clip geometry, e.g. 31256; it must be the srs of the items, empty takes it as that")]
     public JsonNode? ClipSrs { get; set; }
+
+    [PipeParameter(Label = "Tolerance", Order = 4, Expressions = false, ShowWhen = nameof(Operation), ShowWhenValues = ["nodeLines", "snapTogether"],
+        Description = "How far a geometry may move, in units of the srs, e.g. 0.05; Node lines: how far a loose end may stop short of a line, 0 nodes only what meets")]
+    [Range(0, double.MaxValue)]
+    public double Tolerance { get; set; }
+
+    [PipeParameter(Label = "Snap to", Order = 5, Expressions = false, ShowWhen = nameof(Operation), ShowWhenValues = ["snapTogether"],
+        Description = "Whether all vertices move onto the features before them or only the loose ends of lines")]
+    public GisSnapTo SnapTo { get; set; } = GisSnapTo.Vertices;
+
+    [PipeParameter(Label = "Ends", Order = 6, Expressions = false, ShowWhen = nameof(SnapTo), ShowWhenValues = ["ends"],
+        Description = "How a loose end reaches the feature it snaps to")]
+    public GisSnapEnds SnapEnds { get; set; } = GisSnapEnds.Nearest;
 }
 
 [PipeNode("9c4f1e7a-3d6b-4a2e-8f5c-b7a1d3e9f046", "Spatial Aggregate",
     Category = "GIS",
     Description = "Computes new features from all GeoJSON items together: dissolve by fields with aggregates, union, "
-                  + "Voronoi cells, Delaunay triangles, hulls, line merge. Works on the coordinates of the items with SpatialNET.")]
+                  + "Voronoi cells, Delaunay triangles, hulls, line merge, polygonize, node lines, snap together. Works on the coordinates of the items with SpatialNET.")]
 [PipeNodeExamples]
 public sealed class SpatialAggregateNode : IPipeNode<SpatialAggregateParameters>
 {
@@ -96,6 +115,29 @@ public sealed class SpatialAggregateNode : IPipeNode<SpatialAggregateParameters>
             return PipeNodeResult.FromMain(Dissolve(items, parameters, srs, cancellationToken).Where(f => f.Json["geometry"] is not null));
         }
 
+        if (parameters.Operation is GisAggregateOperation.NodeLines or GisAggregateOperation.SnapTogether)
+        {
+            // the items stay, with id and properties; only their geometry changes, and Node lines splits them
+            var geometries = items.Select(GisSpatial.Geometry).ToList();
+            var reworked = new List<PipeItem>();
+            foreach (var (index, geometry, part, count) in Rework(geometries, parameters, srs, context, cancellationToken))
+            {
+                var item = items[index].Clone();
+                if (!ReferenceEquals(geometry, geometries[index]))
+                {
+                    item.Json["geometry"] = GisSpatial.ToJson(geometry);
+                }
+                if (parameters.Operation == GisAggregateOperation.NodeLines && count > 1)
+                {
+                    var properties = item.Json["properties"] as JsonObject ?? new JsonObject();
+                    item.Json["properties"] = properties;
+                    properties["part"] = part;
+                }
+                reworked.Add(item);
+            }
+            return PipeNodeResult.FromMain(reworked);
+        }
+
         var features = items.Select(item => (Item: item, Geometry: GisSpatial.Geometry(item)))
             .Where(f => f.Geometry is not null)
             .Select(f => (f.Item, Geometry: f.Geometry!))
@@ -116,6 +158,39 @@ public sealed class SpatialAggregateNode : IPipeNode<SpatialAggregateParameters>
         if (parameters.Operation == GisAggregateOperation.Dissolve)
         {
             return PipeNodeResult.FromMain([await DissolveSetsAsync(context, input, parameters, srs, cancellationToken)]);
+        }
+
+        if (parameters.Operation is GisAggregateOperation.NodeLines or GisAggregateOperation.SnapTogether)
+        {
+            // all features in memory, as the index over them needs; the features keep id and properties
+            var raw = new List<GisFeature>();
+            var collecting = new GisProgress(context, "collected").CountInBackground(input.Items, cancellationToken);
+            await foreach (var feature in input.RawFeaturesAsync(cancellationToken: cancellationToken))
+            {
+                collecting.Step();
+                raw.Add(feature);
+            }
+            collecting.Done();
+            collecting.Phase($"Computing {parameters.Operation} of {raw.Count:N0} features");
+
+            var geometries = raw.Select(f => f.Geometry()).ToList();
+            await using var reworked = await GisFeatureSets.CreateAsync(context, cancellationToken: cancellationToken);
+            foreach (var (index, geometry, part, count) in Rework(geometries, parameters, srs, context, cancellationToken))
+            {
+                var feature = raw[index];
+                var properties = feature.Properties;
+                if (parameters.Operation == GisAggregateOperation.NodeLines && count > 1)
+                {
+                    properties = (JsonObject)properties.DeepClone();
+                    properties["part"] = part;
+                }
+                reworked.Add(new GisFeature
+                {
+                    Id = feature.Id, Properties = properties, Srs = feature.Srs,
+                    Wkb = ReferenceEquals(geometry, geometries[index]) ? feature.Wkb : GisFeature.ToWkb(geometry)
+                });
+            }
+            return PipeNodeResult.FromMain([await reworked.CompleteAsync(cancellationToken)]);
         }
 
         var features = new List<(PipeItem Item, IGeometry2D Geometry)>();
@@ -235,6 +310,70 @@ public sealed class SpatialAggregateNode : IPipeNode<SpatialAggregateParameters>
             default:
                 throw new PipeException($"Unknown operation {parameters.Operation}");
         }
+    }
+
+    /// <summary>
+    /// Node lines and Snap together (ADR 0011): per input feature its geometries in input order, the index of the feature,
+    /// the part (from 1) and the number of parts. A geometry that didn't change is the same object.
+    /// </summary>
+    static private IEnumerable<(int Index, IGeometry2D? Geometry, int Part, int Count)> Rework(IReadOnlyList<IGeometry2D?> geometries,
+        SpatialAggregateParameters parameters, int? srs, IPipeNodeContext context, CancellationToken cancellationToken)
+    {
+        var factory = GisSpatial.Factory;
+        if (parameters.Tolerance > 0)
+        {
+            GisSpatial.RequireProjected(srs, "Tolerance");
+        }
+
+        if (parameters.Operation == GisAggregateOperation.SnapTogether)
+        {
+            if (parameters.Tolerance <= 0)
+            {
+                throw new PipeException("Snap together needs a Tolerance, how far a geometry may move, e.g. 0.05");
+            }
+            var snapped = GisNoding.SnapTogether(geometries, parameters.Tolerance,
+                parameters.SnapTo == GisSnapTo.Ends ? SnapMode.Ends : SnapMode.Vertices,
+                parameters.SnapEnds switch
+                {
+                    GisSnapEnds.Extend => SnapEnds.Extend,
+                    GisSnapEnds.ExtendOrNearest => SnapEnds.ExtendOrNearest,
+                    _ => SnapEnds.Nearest
+                }, factory, cancellationToken);
+            var moved = 0;
+            for (var i = 0; i < geometries.Count; i++)
+            {
+                var same = snapped[i] is null || geometries[i] is null || snapped[i]!.EqualsExact(geometries[i]!);
+                if (!same)
+                {
+                    moved++;
+                }
+                yield return (i, same ? geometries[i] : snapped[i], 1, 1);
+            }
+            context.Logger.LogInformation("{Moved:N0} of {Count:N0} geometries snapped", moved, geometries.Count);
+            yield break;
+        }
+
+        var noded = GisNoding.NodeLines(geometries, parameters.Tolerance, factory, cancellationToken);
+        var split = 0;
+        for (var i = 0; i < noded.Count; i++)
+        {
+            var pieces = noded[i];
+            if (pieces.Count == 0)
+            {
+                // no geometry: the item goes through
+                yield return (i, geometries[i], 1, 1);
+                continue;
+            }
+            if (pieces.Count > 1)
+            {
+                split++;
+            }
+            for (var p = 0; p < pieces.Count; p++)
+            {
+                yield return (i, pieces.Count == 1 && pieces[0].EqualsExact(geometries[i]!) ? geometries[i] : pieces[p], p + 1, pieces.Count);
+            }
+        }
+        context.Logger.LogInformation("{Split:N0} of {Count:N0} lines split", split, geometries.Count);
     }
 
     static private List<PipeItem> Dissolve(IReadOnlyList<PipeItem> items, SpatialAggregateParameters parameters, int? srs, CancellationToken cancellationToken)

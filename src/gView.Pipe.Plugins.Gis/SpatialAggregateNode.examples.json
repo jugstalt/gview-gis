@@ -128,5 +128,34 @@
       }
     ],
     "verified": false
+  },
+  {
+    "title": "Node a network so it can be traced",
+    "description": "Node lines: each line is split where another crosses it or ends on it, with part from 1; Tolerance first closes branches that stop up to 5 cm short.",
+    "parameters": { "operation": "nodeLines", "tolerance": 0.05 },
+    "input": [
+      { "type": "Feature", "geometry": { "type": "LineString", "coordinates": [ [ 0, 0 ], [ 10, 0 ] ] }, "properties": { "line": "W-1" }, "srs": 31256 },
+      { "type": "Feature", "geometry": { "type": "LineString", "coordinates": [ [ 5, 0.03 ], [ 5, 5 ] ] }, "properties": { "line": "W-2" }, "srs": 31256 }
+    ],
+    "output": [
+      { "type": "Feature", "geometry": { "type": "LineString", "coordinates": [ [ 0, 0 ], [ 5, 0 ] ] }, "properties": { "line": "W-1", "part": 1 }, "srs": 31256 },
+      { "type": "Feature", "geometry": { "type": "LineString", "coordinates": [ [ 5, 0 ], [ 10, 0 ] ] }, "properties": { "line": "W-1", "part": 2 }, "srs": 31256 },
+      { "type": "Feature", "geometry": { "type": "LineString", "coordinates": [ [ 5, 0 ], [ 5, 5 ] ] }, "properties": { "line": "W-2" }, "srs": 31256 }
+    ],
+    "verified": false
+  },
+  {
+    "title": "Close the gaps between the parcels of one delivery",
+    "description": "Snap together: in input order, each parcel snaps to those before it within Tolerance; the first stays, the second moves 2 cm onto it.",
+    "parameters": { "operation": "snapTogether", "tolerance": 0.05 },
+    "input": [
+      { "type": "Feature", "geometry": { "type": "Polygon", "coordinates": [ [ [ 0, 0 ], [ 10, 0 ], [ 10, 10 ], [ 0, 10 ], [ 0, 0 ] ] ] }, "properties": { "parcel": "1/1" }, "srs": 31256 },
+      { "type": "Feature", "geometry": { "type": "Polygon", "coordinates": [ [ [ 10.02, 0 ], [ 20, 0 ], [ 20, 10 ], [ 10.02, 10 ], [ 10.02, 0 ] ] ] }, "properties": { "parcel": "1/2" }, "srs": 31256 }
+    ],
+    "output": [
+      { "type": "Feature", "geometry": { "type": "Polygon", "coordinates": [ [ [ 0, 0 ], [ 10, 0 ], [ 10, 10 ], [ 0, 10 ], [ 0, 0 ] ] ] }, "properties": { "parcel": "1/1" }, "srs": 31256 },
+      { "type": "Feature", "geometry": { "type": "Polygon", "coordinates": [ [ [ 10, 0 ], [ 20, 0 ], [ 20, 10 ], [ 10, 10 ], [ 10, 0 ] ] ] }, "properties": { "parcel": "1/2" }, "srs": 31256 }
+    ],
+    "verified": false
   }
 ]

@@ -239,7 +239,7 @@ public sealed class FeatureSetTests : IAsyncLifetime
     {
         var overlay = new PipeItem(Square("district", "x", 5, 0));
         overlay.Json["properties"] = new JsonObject { ["district"] = "north" };
-        var outputs = await FakeNodeContext.RunItemsAsync(new SpatialJoinNode(), new { operation = "join", keepUnmatched = false }, _credentials, _store,
+        var outputs = await FakeNodeContext.RunItemsAsync(new SpatialJoinNode(), new { operation = "join", unmatched = "drop" }, _credentials, _store,
             new Dictionary<string, IReadOnlyList<PipeItem>> { [PipePorts.Main] = [await ReadSetAsync()], [SpatialJoinNode.OverlayPort] = [overlay] });
 
         var joined = await ToItemsAsync(Assert.Single(outputs[PipePorts.Main]));
@@ -247,6 +247,34 @@ public sealed class FeatureSetTests : IAsyncLifetime
         // the district covers 5..15: parcels 1/1 and 1/2 overlap it
         Assert.Equal(["1/1", "1/2"], joined.Select(f => Text(f, "parcel")).Order());
         Assert.All(joined, f => Assert.Equal("north", Text(f, "join_district")));
+    }
+
+    [Fact]
+    public async Task Spatial_join_writes_the_unmatched_features_of_a_set_into_a_set_of_their_own()
+    {
+        var overlay = new PipeItem(Square("district", "x", 10, 0));
+        var outputs = await FakeNodeContext.RunItemsAsync(new SpatialJoinNode(), new { operation = "join", relation = "touches", unmatched = "output" }, _credentials, _store,
+            new Dictionary<string, IReadOnlyList<PipeItem>> { [PipePorts.Main] = [await ReadSetAsync()], [SpatialJoinNode.OverlayPort] = [overlay] });
+
+        var touching = await ToItemsAsync(Assert.Single(outputs[PipePorts.Main]));
+        var unmatched = await ToItemsAsync(Assert.Single(outputs[SpatialJoinNode.UnmatchedPort]));
+
+        // the district is parcel 1/2 itself: 1/1 and 1/3 touch it, 1/2 equals it
+        Assert.Equal(["1/1", "1/3"], touching.Select(f => Text(f, "parcel")).Order());
+        Assert.Equal(["1/2", "2/1", "2/2"], unmatched.Select(f => Text(f, "parcel")).Order());
+    }
+
+    [Fact]
+    public async Task Snap_together_and_node_lines_work_on_a_set()
+    {
+        var snapped = await ToItemsAsync(Assert.Single(await FakeNodeContext.RunItemsAsync(new SpatialAggregateNode(),
+            new { operation = "snapTogether", tolerance = 0.05 }, _credentials, _store, await ReadSetAsync())));
+        var noded = await ToItemsAsync(Assert.Single(await FakeNodeContext.RunItemsAsync(new SpatialAggregateNode(),
+            new { operation = "nodeLines" }, _credentials, _store, await ReadSetAsync())));
+
+        Assert.Equal(5, snapped.Count);
+        Assert.Equal(["1/1", "1/2", "1/3", "2/1", "2/2"], noded.Select(f => Text(f, "parcel")).Order());   // polygons pass through
+        Assert.All(snapped, f => Assert.Equal(100, Area(f), 6));
     }
 
     [Fact]

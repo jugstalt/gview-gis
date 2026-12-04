@@ -108,5 +108,69 @@
       }
     ],
     "verified": false
+  },
+  {
+    "title": "Parcels that only touch the road parcel",
+    "description": "Relation Touches: the boundaries meet, the interiors don't. Main gets the parcels, overlay the road parcel; Unmatched Drop leaves out the others.",
+    "parameters": { "operation": "join", "relation": "touches", "unmatched": "drop" },
+    "input": [
+      { "type": "Feature", "geometry": { "type": "Polygon", "coordinates": [ [ [ 10, 0 ], [ 20, 0 ], [ 20, 10 ], [ 10, 10 ], [ 10, 0 ] ] ] }, "properties": { "parcel": "12/1" }, "srs": 31256 },
+      { "type": "Feature", "geometry": { "type": "Polygon", "coordinates": [ [ [ 50, 0 ], [ 60, 0 ], [ 60, 10 ], [ 50, 10 ], [ 50, 0 ] ] ] }, "properties": { "parcel": "12/7" }, "srs": 31256 }
+    ],
+    "output": [
+      { "type": "Feature", "geometry": { "type": "Polygon", "coordinates": [ [ [ 10, 0 ], [ 20, 0 ], [ 20, 10 ], [ 10, 10 ], [ 10, 0 ] ] ] }, "properties": { "parcel": "12/1", "join_road": "R-4" }, "srs": 31256 }
+    ],
+    "verified": false
+  },
+  {
+    "title": "House connections without a main",
+    "description": "Unmatched Output: the connections that intersect a main go to Main, the others to the output Unmatched, e.g. into a check list.",
+    "parameters": { "operation": "join", "relation": "intersects", "unmatched": "output" },
+    "input": [
+      { "type": "Feature", "geometry": { "type": "LineString", "coordinates": [ [ 5, 5 ], [ 5, 0 ] ] }, "properties": { "connection": "HA-1" }, "srs": 31256 },
+      { "type": "Feature", "geometry": { "type": "LineString", "coordinates": [ [ 50, 5 ], [ 50, 1 ] ] }, "properties": { "connection": "HA-2" }, "srs": 31256 }
+    ],
+    "output": [
+      { "type": "Feature", "geometry": { "type": "LineString", "coordinates": [ [ 5, 5 ], [ 5, 0 ] ] }, "properties": { "connection": "HA-1", "join_main": "W-17" }, "srs": 31256 }
+    ],
+    "verified": false
+  },
+  {
+    "title": "The two nearest hydrants of each house",
+    "description": "Relation Nearest with Count 2: one item per match with join_distance (in units of the srs) and join_rank; equal distances keep the order of the overlay.",
+    "parameters": { "operation": "join", "relation": "nearest", "count": 2, "maxDistance": 150 },
+    "input": [
+      { "type": "Feature", "geometry": { "type": "Point", "coordinates": [ 0, 0 ] }, "properties": { "house": "H-1" }, "srs": 31256 }
+    ],
+    "output": [
+      { "type": "Feature", "geometry": { "type": "Point", "coordinates": [ 0, 0 ] }, "properties": { "house": "H-1", "join_hydrant": "A", "join_distance": 10, "join_rank": 1 }, "srs": 31256 },
+      { "type": "Feature", "geometry": { "type": "Point", "coordinates": [ 0, 0 ] }, "properties": { "house": "H-1", "join_hydrant": "B", "join_distance": 10, "join_rank": 2 }, "srs": 31256 }
+    ],
+    "verified": false
+  },
+  {
+    "title": "Connection lines onto the mains",
+    "description": "Operation Snap with Snap to Ends: a loose end within 5 cm moves onto the main; join_snapped says whether it moved.",
+    "parameters": { "operation": "snap", "tolerance": 0.05, "snapTo": "ends", "snapEnds": "nearest" },
+    "input": [
+      { "type": "Feature", "geometry": { "type": "LineString", "coordinates": [ [ 0, 0 ], [ 9.97, 0 ] ] }, "properties": { "connection": "HA-1" }, "srs": 31256 }
+    ],
+    "output": [
+      { "type": "Feature", "geometry": { "type": "LineString", "coordinates": [ [ 0, 0 ], [ 10, 0 ] ] }, "properties": { "connection": "HA-1", "join_snapped": true }, "srs": 31256 }
+    ],
+    "verified": false
+  },
+  {
+    "title": "Split mains at their valves",
+    "description": "Cut with points in overlay: the lines are split at the points that lie on them within Tolerance.",
+    "parameters": { "operation": "cut", "tolerance": 0.05 },
+    "input": [
+      { "type": "Feature", "geometry": { "type": "LineString", "coordinates": [ [ 0, 0 ], [ 10, 0 ] ] }, "properties": { "main": "W-17" }, "srs": 31256 }
+    ],
+    "output": [
+      { "type": "Feature", "geometry": { "type": "LineString", "coordinates": [ [ 0, 0 ], [ 3, 0 ] ] }, "properties": { "main": "W-17" }, "srs": 31256 },
+      { "type": "Feature", "geometry": { "type": "LineString", "coordinates": [ [ 3, 0 ], [ 10, 0 ] ] }, "properties": { "main": "W-17" }, "srs": 31256 }
+    ],
+    "verified": false
   }
 ]

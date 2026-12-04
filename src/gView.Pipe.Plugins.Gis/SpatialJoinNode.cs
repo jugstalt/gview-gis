@@ -26,7 +26,43 @@ public enum GisJoinOperation
     Cut,
 
     [PipeEnumValue("Finds the nearest overlay line of each main point and adds where the point lies along it: position, fraction, offset and distance. The geometry stays, or becomes the point on the line", Label = "Locate along line")]
-    LocateAlongLine
+    LocateAlongLine,
+
+    [PipeEnumValue("Moves the main geometries onto the overlay geometries within Tolerance, e.g. the parcels of a new survey onto the existing ones; the overlay stays. Needs a projected srs")]
+    Snap
+}
+
+public enum GisJoinUnmatched
+{
+    [PipeEnumValue("Main features without a match stay in the output, without overlay properties")]
+    Keep,
+
+    [PipeEnumValue("Main features without a match are left out")]
+    Drop,
+
+    [PipeEnumValue("Main features without a match go to an output Unmatched of their own, e.g. house connections that touch no main", Label = "Output")]
+    Output
+}
+
+public enum GisSnapTo
+{
+    [PipeEnumValue("Vertices within the tolerance move onto the overlay, and overlay vertices near a segment are inserted, so neighbours share their boundary")]
+    Vertices,
+
+    [PipeEnumValue("Only the loose ends of lines move, e.g. connection lines that stop short of the main")]
+    Ends
+}
+
+public enum GisSnapEnds
+{
+    [PipeEnumValue("The end moves to the nearest point of the overlay")]
+    Nearest,
+
+    [PipeEnumValue("The last segment is extended in its direction up to the overlay; an end whose extension misses it stays")]
+    Extend,
+
+    [PipeEnumValue("Extended when that meets the overlay within the tolerance, else moved to the nearest point", Label = "Extend or nearest")]
+    ExtendOrNearest
 }
 
 public enum GisJoinRelation
@@ -40,8 +76,26 @@ public enum GisJoinRelation
     [PipeEnumValue("The main feature completely contains the overlay feature")]
     Contains,
 
-    [PipeEnumValue("The overlay feature closest to the main feature, within Max distance")]
-    Nearest
+    [PipeEnumValue("The overlay features closest to the main feature, Count of them within Max distance, each with distance and rank")]
+    Nearest,
+
+    [PipeEnumValue("The boundaries meet but the insides don't, e.g. the parcels next to a road parcel")]
+    Touches,
+
+    [PipeEnumValue("A line runs through the other geometry, e.g. lines that cross a district boundary")]
+    Crosses,
+
+    [PipeEnumValue("Both have a part the other hasn't, of the same kind, e.g. planning zones that overlap partly")]
+    Overlaps,
+
+    [PipeEnumValue("The same geometry, whatever the order of the vertices or the start of a ring, e.g. features unchanged between two deliveries", Label = "Equals")]
+    EqualTo,
+
+    [PipeEnumValue("Like Contains, but the overlay feature may lie on the boundary of the main feature")]
+    Covers,
+
+    [PipeEnumValue("Like Within, but a main feature on the boundary counts, e.g. a connection that ends exactly on the parcel line", Label = "Covered by")]
+    CoveredBy
 }
 
 public sealed class SpatialJoinParameters
@@ -58,17 +112,35 @@ public sealed class SpatialJoinParameters
     [Range(0, double.MaxValue)]
     public double MaxDistance { get; set; }
 
+    [PipeParameter(Label = "Count", Order = 3, Expressions = false, ShowWhen = nameof(Relation), ShowWhenValues = ["nearest"],
+        Description = "How many of the nearest overlay features match, e.g. 3 for the three nearest hydrants; each gives its own item")]
+    [Range(1, 1000)]
+    public int Count { get; set; } = 1;
+
     [PipeParameter(Label = "First match only", Order = 4, Expressions = false, ShowWhen = nameof(Operation), ShowWhenValues = ["intersect", "join"],
-        Description = "One output item per main feature with the first match; else one per match")]
+        Description = "One output item per main feature with the first match; else one per match. Nearest uses Count instead")]
     public bool FirstMatchOnly { get; set; }
 
-    [PipeParameter(Label = "Prefix", Order = 5, Expressions = false, ShowWhen = nameof(Operation), ShowWhenValues = ["intersect", "join", "locateAlongLine"],
-        Description = "Prefix of the overlay properties, e.g. join_ makes name join_name; for Locate along line also of position, fraction, offset and distance")]
+    [PipeParameter(Label = "Prefix", Order = 5, Expressions = false, ShowWhen = nameof(Operation), ShowWhenValues = ["intersect", "join", "locateAlongLine", "snap"],
+        Description = "Prefix of the overlay properties, e.g. join_ makes name join_name; also of distance and rank (Nearest), position, fraction, offset (Locate along line) and snapped (Snap)")]
     public string Prefix { get; set; } = "join_";
 
-    [PipeParameter(Label = "Keep unmatched", Order = 6, Expressions = false, ShowWhen = nameof(Operation), ShowWhenValues = ["join", "locateAlongLine"],
-        Description = "Main features without a match stay without overlay properties; else they are dropped")]
-    public bool KeepUnmatched { get; set; } = true;
+    [PipeParameter(Label = "Unmatched", Order = 6, Expressions = false, ShowWhen = nameof(Operation), ShowWhenValues = ["join", "locateAlongLine"],
+        Description = "What happens to main features without a match: keep them, drop them, or send them to the output Unmatched")]
+    public GisJoinUnmatched Unmatched { get; set; } = GisJoinUnmatched.Keep;
+
+    [PipeParameter(Label = "Tolerance", Order = 6, Expressions = false, ShowWhen = nameof(Operation), ShowWhenValues = ["snap", "cut"],
+        Description = "Snap: how far a geometry may move, e.g. 0.05; Cut: how far an overlay point may lie from the line it splits, e.g. 0.01. Units of the srs")]
+    [Range(0, double.MaxValue)]
+    public double Tolerance { get; set; }
+
+    [PipeParameter(Label = "Snap to", Order = 7, Expressions = false, ShowWhen = nameof(Operation), ShowWhenValues = ["snap"],
+        Description = "Whether all vertices move onto the overlay or only the loose ends of lines")]
+    public GisSnapTo SnapTo { get; set; } = GisSnapTo.Vertices;
+
+    [PipeParameter(Label = "Ends", Order = 7, Expressions = false, ShowWhen = nameof(SnapTo), ShowWhenValues = ["ends"],
+        Description = "How a loose end reaches the overlay")]
+    public GisSnapEnds SnapEnds { get; set; } = GisSnapEnds.Nearest;
 
     [PipeParameter(Label = "Locate max distance", Order = 8, Expressions = false, ShowWhen = nameof(Operation), ShowWhenValues = ["locateAlongLine"],
         Description = "Lines further away from the point don't match, e.g. 20; 0 has no limit")]
@@ -85,15 +157,38 @@ public sealed class SpatialJoinParameters
 }
 
 [PipeNode("2b7d5f9e-8a1c-4e3b-9d6f-4c0a2e8b7d15", "Spatial Join",
-    Category = "GIS",
-    Description = "Combines GeoJSON items of two inputs by location: intersect, clip, difference, or join the properties of "
-                  + "intersecting, containing or nearest overlay features. Works on the coordinates of the items with SpatialNET.",
+    Category = "GIS", Version = 2,
+    Description = "Combines GeoJSON items of two inputs by location: intersect, clip, difference, cut, snap, or join the properties of "
+                  + "overlay features that intersect, touch, cross, overlap, equal, contain or are nearest. Works on the coordinates of the items with SpatialNET.",
     Inputs = [MainPort, OverlayPort])]
 [PipeNodeExamples]
-public sealed class SpatialJoinNode : IPipeNode<SpatialJoinParameters>
+public sealed class SpatialJoinNode : IPipeNode<SpatialJoinParameters>, IPipeDynamicPorts, IPipeNodeMigration
 {
     public const string MainPort = PipePorts.Main;
     public const string OverlayPort = "overlay";
+    public const string UnmatchedPort = "unmatched";
+
+    /// <summary>Version 2 (ADR 0011): Keep unmatched became Unmatched with Keep, Drop and Output.</summary>
+    public JsonObject MigrateParameters(int fromVersion, JsonObject parameters)
+    {
+        if (fromVersion < 2 && parameters["keepUnmatched"] is JsonValue keep)
+        {
+            parameters["unmatched"] = keep.GetValueKind() == System.Text.Json.JsonValueKind.False ? "drop" : "keep";
+            parameters.Remove("keepUnmatched");
+        }
+        return parameters;
+    }
+
+    public IReadOnlyList<PipePort> GetInputs(JsonObject parameters) => [new PipePort(MainPort), new PipePort(OverlayPort)];
+
+    public IReadOnlyList<PipePort> GetOutputs(JsonObject parameters)
+        => HasUnmatchedPort(parameters)
+            ? [new PipePort(PipePorts.Main), new PipePort(UnmatchedPort, "Unmatched")]
+            : [new PipePort(PipePorts.Main)];
+
+    static private bool HasUnmatchedPort(JsonObject parameters)
+        => parameters["unmatched"]?.ToString().Equals("output", StringComparison.OrdinalIgnoreCase) == true
+           && (parameters["operation"]?.ToString() ?? "join") is "join" or "locateAlongLine";
 
     public async Task<PipeNodeResult> ExecuteAsync(IPipeNodeContext context, CancellationToken cancellationToken)
     {
@@ -111,6 +206,14 @@ public sealed class SpatialJoinNode : IPipeNode<SpatialJoinParameters>
         if (parameters.Operation == GisJoinOperation.Join && parameters.Relation == GisJoinRelation.Nearest && parameters.MaxDistance > 0)
         {
             GisSpatial.RequireProjected(srs ?? overlaySrs, "Max distance");
+        }
+        if (parameters.Operation == GisJoinOperation.Snap)
+        {
+            if (parameters.Tolerance <= 0)
+            {
+                throw new PipeException("Snap needs a Tolerance, how far a geometry may move, e.g. 0.05");
+            }
+            GisSpatial.RequireProjected(srs ?? overlaySrs, "Snap");
         }
 
         // the overlay is needed as a whole for the index: a set is read completely, as geometries rather than GeoJSON
@@ -142,16 +245,47 @@ public sealed class SpatialJoinNode : IPipeNode<SpatialJoinParameters>
         // cut works with the lines of the overlay
         var cutLines = parameters.Operation == GisJoinOperation.Cut ? overlays.Select(o => o.Geometry).OfType<IPolyline2D>().ToList() : [];
         var cutter = cutLines.Count > 0 ? (IPolyline2D)cutLines.UnionAll(factory: factory) : null;
+        // and its points split lines where they lie on them (ADR 0011)
+        var cutPoints = parameters.Operation == GisJoinOperation.Cut
+            ? overlays.SelectMany(o => GisNoding.Points(o.Geometry)).ToList()
+            : [];
+        var cutPointIndex = cutPoints.ToSpatialIndex(p => p.Envelope());
         if (parameters.Operation == GisJoinOperation.LocateAlongLine)
         {
             GisSpatial.RequireProjected(srs ?? overlaySrs, "Locate along line");
         }
+        var overlayExtent = overlays.Count == 0 ? Envelope2D.Empty
+            : overlays.Select(o => o.Geometry.Envelope()).Aggregate((a, b) => a.Union(b));
+
+        // a main feature without a match: kept, dropped or sent to Unmatched
+        IEnumerable<Result> NoMatch(PipeItem item, IGeometry2D? geometry)
+            => parameters.Unmatched switch
+            {
+                GisJoinUnmatched.Keep => [new Result(item.Clone(), geometry, false)],
+                GisJoinUnmatched.Output => [new Result(item.Clone(), geometry, false, Unmatched: true)],
+                _ => []
+            };
 
         // the results of one main feature: a new item each, and its geometry when that is new
-        IEnumerable<(PipeItem Item, IGeometry2D? Geometry, bool Changed)> Process(PipeItem item, IGeometry2D? geometry)
+        IEnumerable<Result> Process(PipeItem item, IGeometry2D? geometry)
         {
             switch (parameters.Operation)
             {
+                case GisJoinOperation.Snap:
+                    if (geometry is null)
+                    {
+                        yield return new Result(item.Clone(), null, false);
+                        break;
+                    }
+                    var snappedGeometry = Snap(geometry, index, parameters, factory);
+                    var moved = !ReferenceEquals(snappedGeometry, geometry) && !snappedGeometry.EqualsExact(geometry);
+                    var snappedItem = item.Clone();
+                    var snapProperties = snappedItem.Json["properties"] as JsonObject ?? new JsonObject();
+                    snappedItem.Json["properties"] = snapProperties;
+                    snapProperties[$"{parameters.Prefix}snapped"] = moved;
+                    yield return new Result(snappedItem, moved ? snappedGeometry : geometry, moved);
+                    break;
+
                 case GisJoinOperation.Clip:
                 case GisJoinOperation.Difference:
                     IGeometry2D? result = geometry is null ? null
@@ -159,7 +293,7 @@ public sealed class SpatialJoinNode : IPipeNode<SpatialJoinParameters>
                         : parameters.Operation == GisJoinOperation.Clip ? geometry.Intersection(union, factory: factory) : geometry.Difference(union, factory: factory);
                     if (!GisSpatial.IsEmpty(result) || parameters.KeepEmpty)
                     {
-                        yield return (item.Clone(), GisSpatial.IsEmpty(result) ? null : result, true);
+                        yield return new Result(item.Clone(), GisSpatial.IsEmpty(result) ? null : result, true);
                     }
                     break;
 
@@ -167,14 +301,14 @@ public sealed class SpatialJoinNode : IPipeNode<SpatialJoinParameters>
                     var pieces = geometry switch
                     {
                         null => [],
-                        _ when cutter is null => [geometry],
-                        IPolygon2D polygon => polygon.Cut(cutter, factory).Cast<IGeometry2D>().ToList(),
-                        IPolyline2D line => line.Cut(cutter, factory).Cast<IGeometry2D>().ToList(),
+                        IPolygon2D polygon when cutter is not null => polygon.Cut(cutter, factory).Cast<IGeometry2D>().ToList(),
+                        IPolyline2D line => GisNoding.SplitAtPoints(cutter is null ? [line] : line.Cut(cutter, factory), cutPointIndex, parameters.Tolerance, factory)
+                            .Cast<IGeometry2D>().ToList(),
                         _ => [geometry]   // points can't be cut
                     };
                     foreach (var piece in pieces)
                     {
-                        yield return (item.Clone(), piece, true);
+                        yield return new Result(item.Clone(), piece, true);
                     }
                     break;
 
@@ -186,9 +320,9 @@ public sealed class SpatialJoinNode : IPipeNode<SpatialJoinParameters>
                     var located = geometry is IPoint2D point ? Locate(point, overlays, parameters) : null;
                     if (located is null)
                     {
-                        if (parameters.KeepUnmatched)
+                        foreach (var unmatched in NoMatch(item, geometry))
                         {
-                            yield return (item.Clone(), geometry, false);
+                            yield return unmatched;
                         }
                         break;
                     }
@@ -200,8 +334,8 @@ public sealed class SpatialJoinNode : IPipeNode<SpatialJoinParameters>
                     props[$"{parameters.Prefix}offset"] = located.Value.Projection.Offset;
                     props[$"{parameters.Prefix}distance"] = located.Value.Projection.Distance;
                     yield return parameters.PointOnLine
-                        ? (Joined(result2, located.Value.Line, parameters.Prefix), GisSpatial.Point(located.Value.Projection.Point), true)
-                        : (Joined(result2, located.Value.Line, parameters.Prefix), geometry, false);
+                        ? new Result(Joined(result2, located.Value.Line, parameters.Prefix), GisSpatial.Point(located.Value.Projection.Point), true)
+                        : new Result(Joined(result2, located.Value.Line, parameters.Prefix), geometry, false);
                     break;
 
                 case GisJoinOperation.Intersect:
@@ -216,7 +350,7 @@ public sealed class SpatialJoinNode : IPipeNode<SpatialJoinParameters>
                         {
                             continue;
                         }
-                        yield return (Joined(item.Clone(), match.Item, parameters.Prefix), shared, true);
+                        yield return new Result(Joined(item.Clone(), match.Item, parameters.Prefix), shared, true);
                         if (parameters.FirstMatchOnly)
                         {
                             break;
@@ -225,41 +359,56 @@ public sealed class SpatialJoinNode : IPipeNode<SpatialJoinParameters>
                     break;
 
                 case GisJoinOperation.Join:
-                    var matches = geometry is null ? [] : Matches(geometry, overlays, index, parameters).ToList();
+                    var matches = geometry is null ? [] : Matches(geometry, overlays, index, overlayExtent, parameters);
                     if (matches.Count == 0)
                     {
-                        if (parameters.KeepUnmatched)
+                        foreach (var unmatched in NoMatch(item, geometry))
                         {
-                            yield return (item.Clone(), geometry, false);
+                            yield return unmatched;
                         }
                         break;
                     }
-                    foreach (var match in parameters.FirstMatchOnly ? matches.Take(1) : matches)
+                    var nearest = parameters.Relation == GisJoinRelation.Nearest;
+                    for (var m = 0; m < (parameters.FirstMatchOnly && !nearest ? 1 : matches.Count); m++)
                     {
-                        yield return (Joined(item.Clone(), match, parameters.Prefix), geometry, false);
+                        var joined = Joined(item.Clone(), matches[m].Item, parameters.Prefix);
+                        if (nearest)
+                        {
+                            var properties = (JsonObject)joined.Json["properties"]!;
+                            properties[$"{parameters.Prefix}distance"] = matches[m].Distance;
+                            properties[$"{parameters.Prefix}rank"] = m + 1;
+                        }
+                        yield return new Result(joined, geometry, false);
                     }
                     break;
             }
         }
 
+        var withUnmatched = parameters.Unmatched == GisJoinUnmatched.Output
+                            && parameters.Operation is GisJoinOperation.Join or GisJoinOperation.LocateAlongLine;
         if (mainInput.IsSets)
         {
             // feature by feature from set to set (gview-pipe ADR 0049)
-            var progress = new GisProgress(context, "joined").CountInBackground(main, cancellationToken);
+            var progress = new GisProgress(context, parameters.Operation == GisJoinOperation.Snap ? "snapped" : "joined").CountInBackground(main, cancellationToken);
             await using var writer = await GisFeatureSets.CreateAsync(context, cancellationToken: cancellationToken);
+            await using var unmatchedWriter = withUnmatched ? await GisFeatureSets.CreateAsync(context, cancellationToken: cancellationToken) : null;
             await foreach (var (item, geometry) in mainInput.FeaturesAsync(cancellationToken: cancellationToken))
             {
                 progress.Step();
                 foreach (var result in Process(item, geometry))
                 {
-                    writer.Add(GisFeature.FromItem(result.Item, result.Geometry, useGeometry: true));
+                    (result.Unmatched ? unmatchedWriter! : writer).Add(GisFeature.FromItem(result.Item, result.Geometry, useGeometry: true));
                 }
             }
             progress.Done();
-            return PipeNodeResult.FromMain([await writer.CompleteAsync(cancellationToken)]);
+            return unmatchedWriter is null
+                ? PipeNodeResult.FromMain([await writer.CompleteAsync(cancellationToken)])
+                : PipeNodeResult.FromPorts((PipePorts.Main, [await writer.CompleteAsync(cancellationToken)]),
+                    (UnmatchedPort, [await unmatchedWriter.CompleteAsync(cancellationToken)]));
         }
 
         var output = new List<PipeItem>();
+        var unmatchedOutput = new List<PipeItem>();
         foreach (var item in main)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -269,11 +418,38 @@ public sealed class SpatialJoinNode : IPipeNode<SpatialJoinParameters>
                 {
                     result.Item.Json["geometry"] = GisSpatial.ToJson(result.Geometry);
                 }
-                output.Add(result.Item);
+                (result.Unmatched ? unmatchedOutput : output).Add(result.Item);
             }
         }
 
-        return PipeNodeResult.FromMain(output);
+        return withUnmatched
+            ? PipeNodeResult.FromPorts((PipePorts.Main, output), (UnmatchedPort, unmatchedOutput))
+            : PipeNodeResult.FromMain(output);
+    }
+
+    /// <summary>One result of a main feature: its item, its geometry, whether that is new, and whether it goes to Unmatched.</summary>
+    private readonly record struct Result(PipeItem Item, IGeometry2D? Geometry, bool Changed, bool Unmatched = false);
+
+    /// <summary>The geometry moved onto the overlay geometries within the tolerance, one after the other in overlay order.</summary>
+    static private IGeometry2D Snap(IGeometry2D geometry, SpatialIndex<(PipeItem Item, IGeometry2D Geometry)> index, SpatialJoinParameters parameters,
+        IGeometryFactory factory)
+    {
+        var mode = parameters.SnapTo == GisSnapTo.Ends ? SnapMode.Ends : SnapMode.Vertices;
+        var ends = parameters.SnapEnds switch
+        {
+            GisSnapEnds.Extend => SpatialNET.SnapEnds.Extend,
+            GisSnapEnds.ExtendOrNearest => SpatialNET.SnapEnds.ExtendOrNearest,
+            _ => SpatialNET.SnapEnds.Nearest
+        };
+        var snapped = geometry;
+        foreach (var target in index.Query(geometry.Envelope().Expand(parameters.Tolerance)).ToList())
+        {
+            if (snapped.IsWithinDistance(target.Geometry, parameters.Tolerance))
+            {
+                snapped = snapped.SnapTo(target.Geometry, parameters.Tolerance, mode, ends, factory);
+            }
+        }
+        return snapped;
     }
 
     // the nearest line of the overlay and where the point lies along it
@@ -293,27 +469,98 @@ public sealed class SpatialJoinNode : IPipeNode<SpatialJoinParameters>
         return (nearest.Item, projection, nearest.Line.Length());
     }
 
-    static private IEnumerable<PipeItem> Matches(IGeometry2D geometry, List<(PipeItem Item, IGeometry2D Geometry)> overlays,
-        SpatialIndex<(PipeItem Item, IGeometry2D Geometry)> index, SpatialJoinParameters parameters)
+    static private List<(PipeItem Item, double Distance)> Matches(IGeometry2D geometry, List<(PipeItem Item, IGeometry2D Geometry)> overlays,
+        SpatialIndex<(PipeItem Item, IGeometry2D Geometry)> index, Envelope2D overlayExtent, SpatialJoinParameters parameters)
     {
         if (parameters.Relation == GisJoinRelation.Nearest)
         {
-            var nearest = overlays
-                .Select(o => (o.Item, Distance: geometry.Distance(o.Geometry)))
-                .Where(o => parameters.MaxDistance <= 0 || o.Distance <= parameters.MaxDistance)
-                .OrderBy(o => o.Distance)
-                .FirstOrDefault();
-            return nearest.Item is null ? [] : [nearest.Item];
+            return Nearest(geometry, overlays, index, overlayExtent, Math.Max(parameters.Count, 1), parameters.MaxDistance);
         }
 
+        // every relation needs the envelopes to meet, so the index finds all candidates
         return index.Query(geometry)
             .Where(o => parameters.Relation switch
             {
                 GisJoinRelation.Within => geometry.Within(o.Geometry),
                 GisJoinRelation.Contains => geometry.Contains(o.Geometry),
+                GisJoinRelation.Touches => geometry.Touches(o.Geometry),
+                GisJoinRelation.Crosses => geometry.Crosses(o.Geometry),
+                GisJoinRelation.Overlaps => geometry.Overlaps(o.Geometry),
+                GisJoinRelation.EqualTo => geometry.EqualsTopo(o.Geometry),
+                GisJoinRelation.Covers => geometry.Covers(o.Geometry),
+                GisJoinRelation.CoveredBy => geometry.CoveredBy(o.Geometry),
                 _ => geometry.Intersects(o.Geometry)
             })
-            .Select(o => o.Item);
+            .Select(o => (o.Item, 0d))
+            .ToList();
+    }
+
+    /// <summary>
+    /// The k nearest overlay features by the spatial index (ADR 0011): for a point the best-first search of the index with the
+    /// exact distance; for other geometries a box around the geometry that doubles until k features lie within its distance.
+    /// Equal distances keep the order of the overlay.
+    /// </summary>
+    static internal List<(PipeItem Item, double Distance)> Nearest(IGeometry2D geometry, List<(PipeItem Item, IGeometry2D Geometry)> overlays,
+        SpatialIndex<(PipeItem Item, IGeometry2D Geometry)> index, Envelope2D overlayExtent, int count, double maxDistance)
+    {
+        if (overlays.Count == 0)
+        {
+            return [];
+        }
+        var order = new Dictionary<PipeItem, int>(ReferenceEqualityComparer.Instance);
+        IEnumerable<(PipeItem Item, double Distance)> Ranked(IEnumerable<(PipeItem Item, IGeometry2D Geometry)> candidates)
+            => candidates
+                .Select(o => (o.Item, Distance: geometry.Distance(o.Geometry)))
+                .Where(o => maxDistance <= 0 || o.Distance <= maxDistance)
+                .OrderBy(o => o.Distance)
+                .ThenBy(o => OrderOf(o.Item));
+        int OrderOf(PipeItem item)
+        {
+            if (order.Count == 0)
+            {
+                for (var i = 0; i < overlays.Count; i++)
+                {
+                    order.TryAdd(overlays[i].Item, i);
+                }
+            }
+            return order.GetValueOrDefault(item, int.MaxValue);
+        }
+
+        if (geometry is IPoint2D point)
+        {
+            // one more than asked, to keep the overlay order of a tie at the last place
+            var found = index.Nearest(new Coordinate(point.X, point.Y), Math.Min(count + 1, overlays.Count), (o, _) => o.Geometry.Distance(point));
+            var ranked = Ranked(found).ToList();
+            if (ranked.Count > count && ranked[count].Distance == ranked[count - 1].Distance)
+            {
+                // a tie across the edge of k: take all features at that distance and sort them by overlay order
+                var edge = ranked[count - 1].Distance;
+                ranked = Ranked(index.Query(point.Envelope().Expand(edge))).ToList();
+            }
+            return ranked.Take(count).ToList();
+        }
+
+        var envelope = geometry.Envelope();
+        // no overlay feature is further away than this: the gap of the boxes plus both their sizes
+        var reach = overlayExtent.Width + overlayExtent.Height + envelope.Width + envelope.Height + Distance(envelope, overlayExtent);
+        var radius = maxDistance > 0 ? Math.Min(maxDistance, Math.Max(reach / 64, 1e-9)) : Math.Max(reach / 64, 1e-9);
+        while (true)
+        {
+            var within = Ranked(index.Query(envelope.Expand(radius))).Where(o => o.Distance <= radius).ToList();
+            if (within.Count >= count || radius >= reach || (maxDistance > 0 && radius >= maxDistance))
+            {
+                return within.Take(count).ToList();
+            }
+            radius = maxDistance > 0 ? Math.Min(radius * 2, maxDistance) : radius * 2;
+        }
+    }
+
+    // the gap between two boxes, 0 when they meet
+    static private double Distance(Envelope2D a, Envelope2D b)
+    {
+        var dx = Math.Max(0, Math.Max(a.MinX - b.MaxX, b.MinX - a.MaxX));
+        var dy = Math.Max(0, Math.Max(a.MinY - b.MaxY, b.MinY - a.MaxY));
+        return Math.Sqrt(dx * dx + dy * dy);
     }
 
     // the properties of the overlay feature, with a prefix, next to those of the main feature

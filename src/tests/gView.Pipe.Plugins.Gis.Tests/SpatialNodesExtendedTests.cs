@@ -225,7 +225,7 @@ public class SpatialNodesExtendedTests
     {
         var snapped = Assert.Single(await JoinAsync(new { operation = "locateAlongLine", pointOnLine = true },
             [Point(30, 4)], [Line(0, 0, 100, 0)]));
-        var tooFar = await JoinAsync(new { operation = "locateAlongLine", locateMaxDistance = 2, keepUnmatched = false },
+        var tooFar = await JoinAsync(new { operation = "locateAlongLine", locateMaxDistance = 2, unmatched = "drop" },
             [Point(30, 4)], [Line(0, 0, 100, 0)]);
         var kept = Assert.Single(await JoinAsync(new { operation = "locateAlongLine", locateMaxDistance = 2 },
             [Point(30, 4)], [Line(0, 0, 100, 0)]));
