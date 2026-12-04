@@ -26,6 +26,7 @@ internal class TileRenderer
     private readonly int _maxParallelRequests;
     private IEnvelope? _bbox = null;
     private ICancelTracker _cancelTracker;
+    private readonly TileCacheAction _action;
 
     public TileRenderer(TileServiceMetadata metadata,
                         int epsg,
@@ -35,8 +36,10 @@ internal class TileRenderer
                         IEnvelope? bbox = null,
                         IEnumerable<double>? preRenderScales = null,
                         int maxParallelRequests = 1,
-                        ICancelTracker? cancelTracker = null)
+                        ICancelTracker? cancelTracker = null,
+                        TileCacheAction action = TileCacheAction.Render)
     {
+        _action = action;
         _metadata = metadata;
         _epsg = epsg;
         _orientation = orientation;
@@ -65,7 +68,7 @@ internal class TileRenderer
         {
             _bbox = metadataBBox;
         }
-        else if (metadataBBox.Contains(_bbox))
+        else if (!metadataBBox.Contains(_bbox))
         {
             throw new Exception($"BBox must be completly contained in tile cache BBox: {metadataBBox.ToBBoxString()}");
         }
@@ -146,6 +149,27 @@ internal class TileRenderer
             logger?.LogLine("Scale: " + scale.ToString() + " - " + Math.Max(1, (rows * cols) / step / step).ToString() + " tiles...");
 
             string boundingTiles = _cacheFormat == "compact" ? "/" + row0 + "|" + (row0 + rows) + "|" + col0 + "|" + (col0 + cols) : String.Empty;
+
+            if (_action != TileCacheAction.Render)
+            {
+                // one request per scale: the server drops the tiles (or compact bundles) of the range (ADR 0013)
+                string orientation = _orientation == GridOrientation.UpperLeft ? "ul" : "ll";
+                var result = connector.SendAsync(service,
+                    $"invalidate/{_cacheFormat}/{orientation}/{_epsg}/{scale.ToDoubleString()}/{row0}-{row0 + rows - 1}/{col0}-{col0 + cols - 1}.{_imageFormat}",
+                    "ED770739-12FA-40d7-8EF9-38FE9299564A", user, pwd).Result;
+                if (result.TrimStart().StartsWith("<"))
+                {
+                    throw new Exception($"Invalidate refused: {result}");
+                }
+                logger?.LogLine($"Invalidated: {result}");
+
+                if (_action == TileCacheAction.Invalidate)
+                {
+                    continue;
+                }
+                // a compact bundle is dropped as a whole: render all of it again, not only the tiles of the bbox
+                boundingTiles = String.Empty;
+            }
 
             for (int row = row0; row < (row0 + rows) + (step - 1); row += step)
             {

@@ -1,0 +1,57 @@
+[
+  {
+    "title": "Refresh the tiles of changed parcels",
+    "description": "The parcels changed today (e.g. from Read Features with a date filter) drop the compact bundles they touch, one tile around them included, and the bundles are rendered again, for the scales 1:500 to 1:10000.",
+    "parameters": {
+      "service": "cadastre",
+      "srs": 31256,
+      "minScale": 500,
+      "maxScale": 10000,
+      "area": "items",
+      "margin": 1,
+      "action": "refresh"
+    },
+    "input": [
+      { "type": "Feature", "id": 4711, "geometry": { "type": "Polygon", "coordinates": [[[-26510, 205120], [-26480, 205120], [-26480, 205150], [-26510, 205150], [-26510, 205120]]] }, "properties": {}, "srs": 31256 }
+    ],
+    "output": [
+      { "service": "cadastre", "srs": 31256, "action": "refresh", "cacheFormat": "compact", "scales": [10000, 5000, 2500, 1000, 500], "tiles": 21, "rendered": 5, "renderedUnit": "bundle", "invalidated": 5, "busy": 0, "failed": 0, "seconds": 84.2 }
+    ],
+    "verified": false
+  },
+  {
+    "title": "Render what is missing in a district",
+    "description": "Fills a box of the cache in the large scales up to 1:10000; tiles already cached stay. Max tiles stops a box that is too large before the first request.",
+    "parameters": {
+      "service": "basemap",
+      "srs": 3857,
+      "maxScale": 10000,
+      "area": "bbox",
+      "bbox": "1710000,5940000,1730000,5960000",
+      "action": "renderMissing",
+      "parallelRequests": 4,
+      "maxTiles": 50000
+    },
+    "input": [],
+    "output": [
+      { "service": "basemap", "srs": 3857, "action": "renderMissing", "cacheFormat": "compact", "scales": [9028, 4514], "tiles": 412, "rendered": 14, "renderedUnit": "bundle", "invalidated": 0, "busy": 0, "failed": 0, "seconds": 310.5 }
+    ],
+    "verified": false
+  },
+  {
+    "title": "Only drop the tiles",
+    "description": "A cache that renders on the fly gets the new data when a tile is asked for: dropping the touched bundles is enough.",
+    "parameters": {
+      "service": "cadastre",
+      "area": "items",
+      "action": "invalidateOnly"
+    },
+    "input": [
+      { "type": "Feature", "id": 7, "geometry": { "type": "Point", "coordinates": [-26500, 205130] }, "properties": {}, "srs": 31256 }
+    ],
+    "output": [
+      { "service": "cadastre", "srs": 31256, "action": "invalidateOnly", "cacheFormat": "compact", "scales": [10000, 5000, 2500, 1000, 500], "tiles": 45, "rendered": 0, "renderedUnit": "bundle", "invalidated": 6, "busy": 0, "failed": 0, "seconds": 0.4 }
+    ],
+    "verified": false
+  }
+]

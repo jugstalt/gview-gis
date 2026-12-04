@@ -20,6 +20,16 @@ public class GetMapRequest : BaseRequest
 
     /// <summary>Object ids to highlight per layer id, drawn on top of the map</summary>
     public IDictionary<string, int[]>? Highlight { get; set; }
+
+    /// <summary>
+    /// Geometries to highlight, in the CRS of the request, drawn on top of the map with the highlight symbols
+    /// (e.g. features made by gView.Pipe that have no object id on the server). At most
+    /// <see cref="MaxHighlightFeatures"/> features and <see cref="MaxHighlightVertices"/> vertices.
+    /// </summary>
+    public FeatureCollection? HighlightFeatures { get; set; }
+
+    public const int MaxHighlightFeatures = 1000;
+    public const int MaxHighlightVertices = 100_000;
 }
 
 

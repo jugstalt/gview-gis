@@ -1,0 +1,67 @@
+[
+  {
+    "title": "A plan of every parcel as PDF",
+    "description": "One map per item around its parcel, 10 % margin, the parcel drawn over the map. The PDF gets a title with the parcel number; the attachment map goes on to Send Email.",
+    "parameters": {
+      "service": "cadastre",
+      "extent": "perItem",
+      "margin": 10,
+      "width": 1600,
+      "height": 1100,
+      "dpi": 150,
+      "format": "pdf",
+      "title": "Parcel {{ $json.properties.number }}",
+      "highlight": "geometries"
+    },
+    "input": [
+      { "type": "Feature", "id": 4711, "geometry": { "type": "Polygon", "coordinates": [[[-26510, 205120], [-26480, 205120], [-26480, 205150], [-26510, 205150], [-26510, 205120]]] }, "properties": { "number": "123/4" }, "srs": 31256 }
+    ],
+    "output": [
+      { "type": "Feature", "id": 4711, "geometry": { "type": "Polygon", "coordinates": [[[-26510, 205120], [-26480, 205120], [-26480, 205150], [-26510, 205150], [-26510, 205120]]] }, "properties": { "number": "123/4" }, "srs": 31256 }
+    ],
+    "verified": false
+  },
+  {
+    "title": "One overview of all items",
+    "description": "One map around all damage reports of the day as PNG; the item says how many items the map shows, the attachment map holds the image.",
+    "parameters": {
+      "service": "basemap",
+      "extent": "allItems",
+      "margin": 5,
+      "pointScale": 2000,
+      "format": "png",
+      "highlight": "geometries"
+    },
+    "input": [
+      { "type": "Feature", "id": 1, "geometry": { "type": "Point", "coordinates": [15.43, 47.07] }, "properties": { "kind": "pothole" }, "srs": 4326 },
+      { "type": "Feature", "id": 2, "geometry": { "type": "Point", "coordinates": [15.45, 47.06] }, "properties": { "kind": "streetlight" }, "srs": 4326 }
+    ],
+    "output": [
+      { "count": 2, "fileName": "map-1.png" }
+    ],
+    "verified": false
+  },
+  {
+    "title": "Highlight features of the service by object id",
+    "description": "A fixed box of the town; the parcels of the items are highlighted in layer 3 with the symbol of the server, so no geometries travel. Layer 5 shows only open requests.",
+    "parameters": {
+      "service": "cadastre",
+      "extent": "fixed",
+      "bbox": "-30000,200000,-20000,210000",
+      "srs": 31256,
+      "format": "jpg",
+      "highlight": "objectIds",
+      "highlightLayer": "3",
+      "objectId": "{{ $json.id }}",
+      "layerFilters": "5=STATUS='open'"
+    },
+    "input": [
+      { "id": 4711 },
+      { "id": 4712 }
+    ],
+    "output": [
+      { "count": 2, "fileName": "map-1.jpg" }
+    ],
+    "verified": false
+  }
+]

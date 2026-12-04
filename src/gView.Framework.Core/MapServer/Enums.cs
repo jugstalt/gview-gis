@@ -19,7 +19,9 @@ namespace gView.Framework.Core.MapServer
         Map = 1,
         Query = 2,
         Edit = 4,
-        Network = 16
+        Network = 16,
+        /// <summary>Drop tiles of the tile cache (invalidate), e.g. by gView.Pipe's Seed Tile Cache (ADR 0013)</summary>
+        TileCache = 32
     }
 
     public enum FolderAccessTypes
@@ -29,6 +31,7 @@ namespace gView.Framework.Core.MapServer
         Query = 2,
         Edit = 4,
         Publish = 8,
-        Network = 16
+        Network = 16,
+        TileCache = 32
     }
 }

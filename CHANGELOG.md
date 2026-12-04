@@ -76,6 +76,18 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   DXF files with their feature classes, instead of the OGR objects for KML and DXF. gView.Pipe plugin: credential types
   WFS, KML and DXF, file formats KML/KMZ and DXF for Read, Write and Copy, GML without its schema, *File SRS*
   (Advanced) for files without one; tests in `gView.DataSources.Files.Tests`.
+- Render Map and Seed Tile Cache through gView Server ([ADR 0013](docs/adr/0013-pipe-render-map-and-seed-tile-cache-over-http.md)).
+  gView.Pipe plugin: credential type *gView Server* (URL, client id and secret, timeout) and the nodes *Render Map*
+  (a map per item, around all items or of a fixed box, as PNG, JPEG or a one-page PDF with a title; the items
+  highlighted as geometries or by object id, a filter per layer) and *Seed Tile Cache* (render missing, refresh or
+  only drop the tiles that the items, a box or the whole cache touch, per scale, in compact bundles or explicit
+  tiles; *Max tiles* fails before the first request). New `GViewServerClient` in `gView.Server.Clients` (token of
+  the GeoJSON service, renewed before it expires, one retry after a 401). Server: `GetMapRequest.HighlightFeatures`
+  (GeoJSON in the CRS of the request, drawn on top; at most 1,000 features and 100,000 vertices, else 413), the
+  tile service command `invalidate/{compact|explicit}/{ul|ll}/{epsg}/{scale}/{rows}/{cols}.{format}` with ranges
+  (deletes explicit tiles or whole compact bundles, keeps bundles being rendered as busy) and the access type
+  *TileCache* (32) for services and folders, which `invalidate` needs, also refused for anonymous users.
+  `gView.Cmd.RenderTileCache`: `-action render|refresh|invalidate`; fixed: a bbox inside the cache extent was refused.
 - gView.Pipe plugin, Geometry node: *Split parts* (one item per part of a multipart geometry, with its holes and the
   properties; *Min area* drops slivers, *Property* numbers the parts) and *Remove holes* (fills holes smaller than
   *Min area*), for items and feature sets, e.g. the single forests of a dissolve for rendering at every scale; tests.

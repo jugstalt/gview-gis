@@ -51,6 +51,8 @@
     <ProjectReference Include="..\gView.DataSources.Kml\gView.DataSources.Kml.csproj" />
     <ProjectReference Include="..\gView.DataSources.Dxf\gView.DataSources.Dxf.csproj" />
     <ProjectReference Include="..\gView.Interoperability.OGC\gView.Interoperability.OGC.csproj" />
+    <!-- Render Map and Seed Tile Cache talk to gView Server over HTTP (ADR 0013) -->
+    <ProjectReference Include="..\gView.Server.Clients\gView.Server.Clients.csproj" />
   </ItemGroup>
 
   <ItemGroup>

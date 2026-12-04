@@ -138,6 +138,10 @@ public class TileServiceInterpreter : IServiceRequestInterpreter
                             await GetTile(context, serviceMap, metadata, epsg, scale, row, col, format, (args[0] == "tms" ? GridOrientation.LowerLeft : GridOrientation.UpperLeft), renderOnTheFly);
                         }
                         break;
+                    case "invalidate":
+                        context.ServiceRequest.Response = Invalidate(context, serviceMap, metadata, args);
+                        context.ServiceRequest.ResponseContentType = "application/json";
+                        break;
                     case "init":
                         if (args.Length >= 5)
                         {
@@ -1265,6 +1269,141 @@ public class TileServiceInterpreter : IServiceRequestInterpreter
 
     public AccessTypes RequiredAccessTypes(IServiceRequestContext context)
     {
-        return AccessTypes.None;
+        // viewing and filling missing tiles need no access type (as before); dropping tiles does (ADR 0013)
+        return IsInvalidateRequest(context?.ServiceRequest?.Request) ? AccessTypes.TileCache : AccessTypes.None;
     }
+
+    static internal bool IsInvalidateRequest(string request)
+    {
+        if (string.IsNullOrEmpty(request))
+        {
+            return false;
+        }
+        if (request.StartsWith("path=", StringComparison.OrdinalIgnoreCase))
+        {
+            request = request.Substring(5);
+        }
+        return request.Split('/')[0].Split(':')[0].Equals("invalidate", StringComparison.OrdinalIgnoreCase);
+    }
+
+    #region Invalidate
+
+    /// <summary>
+    /// invalidate/{compact|explicit}/{ul|ll}/{epsg}/{scale}/{row|row0-row1}/{col|col0-col1}.{png|jpg}: deletes explicit
+    /// tiles, or the compact bundles the range touches (a bundle is the smallest unit). A bundle being rendered
+    /// (.calc) is counted as busy and kept. Needs the access type TileCache and a known user: a service without access
+    /// rules doesn't check access types, so anonymous requests are refused here (ADR 0013).
+    /// </summary>
+    private string Invalidate(IServiceRequestContext context, IServiceMap serviceMap, TileServiceMetadata metadata, string[] args)
+    {
+        if (context.ServiceRequest.Identity is null || context.ServiceRequest.Identity.IsAnonymous)
+        {
+            throw new Exception("invalidate needs a login with the access type TileCache");
+        }
+        if (args.Length != 7)
+        {
+            throw new ArgumentException("invalidate/{compact|explicit}/{ul|ll}/{epsg}/{scale}/{row|row0-row1}/{col|col0-col1}.{png|jpg}");
+        }
+
+        bool compact = args[1].Equals("compact", StringComparison.OrdinalIgnoreCase);
+        var orientation = args[2].ToLowerInvariant() switch
+        {
+            "ul" => GridOrientation.UpperLeft,
+            "ll" => GridOrientation.LowerLeft,
+            _ => throw new ArgumentException("Orientation must be ul or ll")
+        };
+        int epsg = int.Parse(args[3], _nhi);
+        if (!metadata.EPSGCodes.Contains(epsg))
+        {
+            throw new ArgumentException("Wrong epsg argument");
+        }
+        double scale = metadata.Scales.GetScale(GetScale(metadata, args[4]));
+        if (scale <= 0.0)
+        {
+            throw new ArgumentException("Wrong scale argument");
+        }
+
+        var (row0, row1) = Range(args[5]);
+        var lastDot = args[6].LastIndexOf('.');
+        var (col0, col1) = Range(lastDot > 0 ? args[6].Substring(0, lastDot) : args[6]);
+        string format = lastDot > 0 ? args[6].Substring(lastDot).ToLowerInvariant() : ".png";
+        if (format != ".png" && format != ".jpg")
+        {
+            throw new ArgumentException("Unsupported image format");
+        }
+        if ((long)(row1 - row0 + 1) * (col1 - col0 + 1) > 100_000_000)
+        {
+            throw new ArgumentException("invalidate: the range is too large");
+        }
+
+        int deleted = 0, busy = 0;
+        if (compact)
+        {
+            if (orientation != GridOrientation.UpperLeft)
+            {
+                throw new ArgumentException("Compact Tiles Orientation must bei Upper Left!");
+            }
+
+            string path = _mapServer.TileCachePath + @"\" + serviceMap.Name + @"\_alllayers\compact\" +
+                TileServiceMetadata.ScalePath(orientation, epsg, scale);
+            for (int row = CompactTileStart(row0); row <= row1; row += 128)
+            {
+                for (int col = CompactTileStart(col0); col <= col1; col += 128)
+                {
+                    string name = path + @"\" + CompactTileName(row, col);
+                    string bundle = name + ".tilebundle";
+                    if (File.Exists(bundle + ".calc"))
+                    {
+                        busy++;
+                        continue;
+                    }
+                    bool any = false;
+                    // the bundle, its index and the marker of a bundle without tiles
+                    foreach (var file in new[] { bundle, name + ".tilebundlx", bundle + ".done" })
+                    {
+                        if (File.Exists(file))
+                        {
+                            File.Delete(file);
+                            any = true;
+                        }
+                    }
+                    if (any)
+                    {
+                        deleted++;
+                    }
+                }
+            }
+        }
+        else
+        {
+            for (int row = row0; row <= row1; row++)
+            {
+                for (int col = col0; col <= col1; col++)
+                {
+                    string file = _mapServer.TileCachePath + @"\" + serviceMap.Name + @"\_alllayers\" +
+                        TileServiceMetadata.TilePath(orientation, epsg, scale, row, col) + format;
+                    if (File.Exists(file))
+                    {
+                        File.Delete(file);
+                        deleted++;
+                    }
+                }
+            }
+        }
+
+        return JsonSerializer.Serialize(new { deleted, busy, unit = compact ? "bundle" : "tile" });
+    }
+
+    static private (int From, int To) Range(string text)
+    {
+        var parts = text.Split('-');
+        int from = int.Parse(parts[0], _nhi), to = parts.Length > 1 ? int.Parse(parts[1], _nhi) : from;
+        if (parts.Length > 2 || from < 0 || to < from)
+        {
+            throw new ArgumentException($"Wrong range '{text}'");
+        }
+        return (from, to);
+    }
+
+    #endregion
 }

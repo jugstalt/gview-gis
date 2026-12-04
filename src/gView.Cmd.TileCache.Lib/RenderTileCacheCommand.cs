@@ -60,6 +60,18 @@ public class RenderTileCacheCommand : ICommand
         new CommandParameter<int>("threads")
         {
             Description = "Maximum parallel requests [default: 1]"
+        },
+        new CommandParameter<TileCacheAction>("action")
+        {
+            Description = "render (only missing tiles), refresh (drop and render again) or invalidate (only drop) [default: render]; refresh and invalidate need the access type TileCache"
+        },
+        new CommandParameter<string>("user")
+        {
+            Description = "User of gView Server (basic authentication), needed for refresh and invalidate"
+        },
+        new CommandParameter<string>("password")
+        {
+            Description = "Password of the user"
         }
     };
 
@@ -98,6 +110,9 @@ public class RenderTileCacheCommand : ICommand
             }
 
             int threads = parameters.GetValueOrDefault<int>("threads", 1);
+            var action = parameters.GetValueOrDefault("action", TileCacheAction.Render);
+            string user = parameters.GetValueOrDefault<string>("user", null) ?? "";
+            string password = parameters.GetValueOrDefault<string>("password", null) ?? "";
 
             var tileRender = new TileRenderer(metadata,
                                               epsg > 0 ? epsg : metadata.EPSGCodes.First(),
@@ -107,9 +122,10 @@ public class RenderTileCacheCommand : ICommand
                                               bbox: bbox,
                                               preRenderScales: scales?.Count() > 0 ? scales : null,
                                               maxParallelRequests: threads,
-                                              cancelTracker: cancelTracker);
+                                              cancelTracker: cancelTracker,
+                                              action: action);
 
-            tileRender.Renderer(server, service, logger);
+            tileRender.Renderer(server, service, logger, user, password);
 
             return true;
         }

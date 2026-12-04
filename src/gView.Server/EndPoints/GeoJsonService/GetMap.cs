@@ -11,6 +11,7 @@ using gView.Framework.Core.Symbology;
 using gView.Framework.Symbology;
 using gView.Framework.Cartography.Rendering;
 using gView.Framework.IO;
+using gView.Framework.GeoJsonService.Extensions;
 using gView.GeoJsonService.DTOs;
 using gView.GraphicsEngine;
 using gView.Interoperability.Extensions;
@@ -77,6 +78,7 @@ public class GetMap : BaseApiEndpoint
                 // layer definitions and highlights are checked before rendering: an invalid filter is a 400, not a broken image
                 var layerDefinitions = LayerDefinitions(serviceMap, mapRequest.LayerDefs);
                 var highlights = Highlights(serviceMap, mapRequest.Highlight);
+                var highlightGeometries = HighlightGeometries(mapRequest.HighlightFeatures);
 
                 // rendered like GeoServices export: the extent follows the aspect ratio of the image, the extent
                 // actually drawn is in the response; image size and dpi are limited by the service
@@ -98,6 +100,11 @@ public class GetMap : BaseApiEndpoint
                         SetLayerVisibility(sender, layers, mapRequest.Layers?.ToArray());
                         ApplyLayerDefinitions(layers, layerDefinitions);
                         AddHighlightLayers(layers, highlights);
+                        // drawn after all layers and labels, like the acetate layer of ArcXML
+                        foreach (var geometry in highlightGeometries)
+                        {
+                            sender.Display.GraphicsContainer.Elements.Add(new HighlightGraphicElement(HighlightSymbol(geometry.GeometryType), geometry));
+                        }
                     }
                 }) ?? throw new MapServerException("No map image rendered");
 
@@ -218,6 +225,39 @@ public class GetMap : BaseApiEndpoint
             }
         }
         return result;
+    }
+
+    /// <summary>The geometries of highlightFeatures, checked against the limits (413) before rendering</summary>
+    internal static List<gView.Framework.Core.Geometry.IGeometry> HighlightGeometries(FeatureCollection? features)
+    {
+        var result = new List<gView.Framework.Core.Geometry.IGeometry>();
+        var list = features?.Features?.ToList() ?? [];
+        if (list.Count > GetMapRequest.MaxHighlightFeatures)
+        {
+            throw new MapServerException($"highlightFeatures: more than {GetMapRequest.MaxHighlightFeatures} features", 413);
+        }
+
+        var vertices = 0;
+        foreach (var feature in list)
+        {
+            if (feature?.Geometry?.ToGeometry() is not { } geometry)
+            {
+                continue;
+            }
+            vertices += geometry.VertexCount;
+            if (vertices > GetMapRequest.MaxHighlightVertices)
+            {
+                throw new MapServerException($"highlightFeatures: more than {GetMapRequest.MaxHighlightVertices} vertices", 413);
+            }
+            result.Add(geometry);
+        }
+        return result;
+    }
+
+    /// <summary>A geometry of highlightFeatures, drawn on top of the map</summary>
+    private sealed class HighlightGraphicElement(ISymbol symbol, gView.Framework.Core.Geometry.IGeometry geometry) : IGraphicElement
+    {
+        public void Draw(IDisplay display) => display.Draw(symbol, geometry);
     }
 
     private static IFeatureClass FeatureClassOf(IServiceMap map, string layerId, string parameter)

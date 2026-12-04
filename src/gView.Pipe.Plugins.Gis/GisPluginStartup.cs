@@ -24,6 +24,8 @@ public sealed class GisPluginStartup : IPipePluginStartup
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IPipeRecordSource, GisRecordSource>());
         // the map of the data inspector draws other srs than 4326 (gview-pipe ADR 0052)
         services.AddSingleton<IPipeGeometryPreview, GisGeometryPreview>();
+        // Render Map and Seed Tile Cache: one client per gView Server keeps its token (ADR 0013)
+        services.TryAddSingleton<IGisServerConnector, GisServerConnector>();
 
         // temp folders of files that a stopped service left behind (ADR 0010)
         GisTempFolder.CleanUp(TimeSpan.FromDays(1));

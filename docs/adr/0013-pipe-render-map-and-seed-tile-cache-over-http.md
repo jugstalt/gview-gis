@@ -18,23 +18,23 @@ What gView Server offers today:
 
 - New credential type in the Pipe plugin: **gView Server** with *URL* (e.g. `https://maps.example.com/gview-server`), *Client id* and *Client secret* (a `secret:` reference is allowed, as everywhere in Pipe). Optional: *Timeout* in seconds (default 300, rendering a cache bundle takes long).
 - The plugin gets a token at the first request and keeps it per credential until a minute before it expires; a 401 gets one new token and one retry. Every request sends `Authorization: Bearer …`.
-- A test button of the credential gets a token and lists the services the client sees (`services`).
-- `gView.Server.Clients` (`MapServerClient`) gets bearer tokens and the calls for map, metadata, tile requests and invalidation, so `gView.Cmd.RenderTileCache` can use them too. Node and credential talk to an interface `IGisServerConnector`, so tests use a fake server.
+- Pipe has no test button for credentials; the first run shows a wrong URL or secret in the error of the node.
+- `gView.Server.Clients` gets a new `GViewServerClient` with bearer tokens and the calls for services, map, tile service metadata and tile requests (invalidation included). Node and credential talk to an interface `IGisServerConnector`, so tests use a fake server; the connector keeps one client per URL, client id and secret.
 
 ### Render Map
 
 New node **Render Map** (category GIS), parameters:
 
-- *Credential* (gView Server) and *Service*, e.g. `folder/parcels`; *Layers* (ids or names, empty: as the service shows them).
-- *Mode*: **One map per item** (default: each item's geometry fills the map, e.g. one page per parcel), **One map for all items** (their common extent) or **Fixed extent** (*Bbox* and *Srs*). *Margin* in percent around the geometries (default 10); a point gets *Scale* (default 1:1,000).
+- *Credential* (gView Server) and *Service*, e.g. `folder/parcels`; *Layers* (ids, empty: as the service shows them).
+- *Extent*: **Per item** (default: each item's geometry fills the map, e.g. one page per parcel), **All items** (their common extent) or **Fixed box** (*Bbox*, in *Srs*). *Margin* in percent around the geometries (default 10); a point gets *Point scale* (default 1:1,000). The box is stretched to the aspect of the image.
 - *Srs*: the CRS of the map (default: the `srs` of the items; items without one fail). Items in another srs are projected to it like Reproject does.
 - *Width*, *Height* in pixels (default 1,200 × 800), *Dpi* (default 96), *Format* `png`, `jpg` or `pdf`, *Transparent* (PNG only).
-- *Highlight*: **None**, **Geometries** (default: the geometries of the items, drawn on top in a fixed highlight style) or **Object ids** (*Layer* and *Id field* of the items, the existing `Highlight` of the server). *Filter* (Advanced): a `LayerDefs` where clause per layer, e.g. to show only one district.
-- Output: the item (with One map for all items: one new item with the count) plus the binary property *Binary property* (default `map`), with a file name from *File name* (`{{ }}` allowed, default `map-{index}.{format}`), so Send Mail, Write File or the attachments of a run take it.
+- *Highlight*: **None**, **Geometries** (default: the geometries of the items, drawn on top in a fixed highlight style) or **Object ids** (*Highlight layer* and *Object id*, an expression per item such as `{{ $json.id }}`; the existing `Highlight` of the server). *Layer filters* (Advanced): a `LayerDefs` where clause per layer, one per line as `layer id=clause`, e.g. to show only one district.
+- Output: the item (with All items and Fixed box: one new item with `count` and `fileName`) plus the binary property *Binary property* (default `map`), with a file name from *File name* without extension (`{{ }}` allowed, default `map-1`, `map-2` …), so Send Mail, Write File or the attachments of a run take it.
 
-Highlighting geometries is new on the server: `GetMapRequest` gets `HighlightFeatures`, a GeoJSON FeatureCollection in the CRS of the request, drawn on top with the same symbols as `Highlight`. At most 1,000 features and 1 MB per request (a 413 otherwise); the node checks the limit before it sends. Object ids stay for maps whose features exist on the server.
+Highlighting geometries is new on the server: `GetMapRequest` gets `HighlightFeatures`, a GeoJSON FeatureCollection in the CRS of the request, drawn on top of the layers (graphics container) with the same symbols as `Highlight`. At most 1,000 features and 100,000 vertices per request (a 413 otherwise); a vertex limit says more about the rendering cost than a size in bytes. The node checks the limits before it sends. Object ids stay for maps whose features exist on the server.
 
-PDF is made in the plugin, not on the server: the node asks for JPEG (with *Dpi* × the page size) and writes a one-page PDF around it, the image as `DCTDecode` and an optional *Title* in Helvetica (standard font, WinAnsi, so German umlauts work), page size from *Width*, *Height* and *Dpi*. A lean writer of its own, about one class, as with DXF in ADR 0012. No PDF library.
+PDF is made in the plugin, not on the server: the node asks for JPEG and writes a one-page PDF around it, the image as `DCTDecode` and an optional *Title* in Helvetica above it (standard font, WinAnsi, so German umlauts work), page size from the size of the JPEG (read from its frame header, the server may shrink a map to its limits) and *Dpi*. A lean writer of its own, about one class, as with DXF in ADR 0012. No PDF library.
 
 ### Seed Tile Cache
 
@@ -49,19 +49,19 @@ New node **Seed Tile Cache** (category GIS), parameters:
   - **Refresh** (default) drops the tiles and renders them again. That is what maintenance needs: after an edit the old tiles are wrong.
   - **Invalidate only** drops them; the server renders them again on the next request, if the service has *render tiles on the fly*.
 - *Parallel requests* (default 2), *Max tiles* (default 100,000): more fails before the first request, so a wrong bbox or a world-wide item doesn't keep a server busy for days.
-- Output: one item with `tiles`, `rendered`, `invalidated`, `failed`, `scales` and `seconds`. The first errors (at most 20) go into `errors`; *On error* of the node decides whether failed tiles fail the node.
+- Output: one item with `tiles`, `rendered` (bundles or tiles, `renderedUnit`), `invalidated`, `busy`, `failed`, `scales` and `seconds`. A failed request fails the node with the first error; the others go on first, so one bad bundle doesn't leave the rest undone.
 
-The tiles an item touches: per scale, the tile rows and columns of the item's envelope, then for lines and polygons only the tiles that the geometry intersects (SpatialNET, with the tile as rectangle). Compact caches work in bundles (128 × 128 tiles): the node collects the bundles that the tiles fall into and sends one request per bundle, as `TileRenderer` does with `BoundingTiles`.
+The tiles an item touches: per scale, the tile rows and columns of the item's envelope widened by the margin, then only the tiles that the geometry intersects (SpatialNET, with the tile widened by the margin as rectangle), with the grid formulas of gView Server (`Grid`: rows counted by the tile width, geographic srs in degrees of a sphere of 6,378,137 m). Compact caches work in bundles (128 × 128 tiles): the node collects the bundles that the tiles fall into and sends one request per bundle. *Render missing* limits it to the tiles touched (`BoundingTiles`, as `TileRenderer` does); *Refresh* invalidates the bundle and renders all of it, because the whole bundle was dropped. A busy bundle is not rendered again. Explicit tiles are invalidated in runs of neighbouring columns and rendered one by one.
 
 ### Invalidating tiles is new on the server
 
 - The tile service interpreter gets the command `invalidate/{compact|explicit}/{ul|ll}/{epsg}/{scale}/{row}/{col}.{format}`, and a form with a range of rows and columns (`…/{scale}/{row0}-{row1}/{col0}-{col1}.{format}`) so a large area is not one request per tile. Explicit tiles are deleted; for compact caches the bundle and its `.done`/`.calc` markers are deleted (a bundle is the smallest unit). A bundle that is being rendered (`.calc`) is reported as busy, not deleted.
-- Invalidating, and `tile:render` with *Refresh*, needs a new access type **TileCache** (32) on the service. Viewing and filling missing tiles stay as they are (no access type), so existing clients and the command line tool keep working. The access type is set in the admin UI of the server like Map and Query.
-- `gView.Cmd.RenderTileCache` gets `-refresh` and `-invalidate` with the same commands.
+- Invalidating needs a new access type **TileCache** (32, also for folders) on the service; rendering after it is an ordinary `tile:render`. Viewing and filling missing tiles stay as they are (no access type), so existing clients and the command line tool keep working. The access type is set in the admin UI of the server like Map and Query. A service without access rules checks no access types at all, so `invalidate` refuses anonymous requests itself.
+- `gView.Cmd.RenderTileCache` gets `-action render|refresh|invalidate` (one invalidate request per scale for the bbox) and `-user`/`-password` for the login it already had; it keeps its own connection, not the new client.
 
 ### Pipe side
 
-- Both nodes are in `gView.Pipe.Plugins.Gis`, with examples and a sample workflow ("Refresh the tiles of edited parcels": Compare Datasets → Changed and Added → Seed Tile Cache).
+- Both nodes are in `gView.Pipe.Plugins.Gis`, with examples. The flow "Refresh the tiles of edited parcels" (Compare Datasets → Changed and Added → Seed Tile Cache) is described in the docs rather than shipped as a sample workflow: the samples of gview-pipe run without the GIS plugin and a server.
 - No HTTP to the server outside the connector; the token and the secret are never logged or written into the output.
 
 ## Considered options
@@ -75,8 +75,8 @@ The tiles an item touches: per scale, the tile rows and columns of the item's en
 
 ## Consequences
 
-- gView Server: `GetMapRequest.HighlightFeatures` with its limits, the tile service command `invalidate` with ranges, the access type `TileCache` and its place in the admin UI, `MapServerClient` with bearer tokens. Tests on the server for highlight, invalidate (explicit, compact, busy bundle) and the access check.
-- Pipe plugin: credential gView Server, `IGisServerConnector`, the nodes Render Map and Seed Tile Cache with a one-page PDF writer, examples, a sample workflow. Tests against a fake connector (tiles of a geometry per scale, bundles, limits, PDF structure) and one test against an in-process gView Server for the token and a map.
-- `gView.Cmd.RenderTileCache`: `-refresh`, `-invalidate`, a token.
+- gView Server: `GetMapRequest.HighlightFeatures` with its limits, the tile service command `invalidate` with ranges, the access type `TileCache` and its place in the admin UI, `GViewServerClient` with bearer tokens. Tests on the server for the highlight limits and which requests need the access type; deleting files of a cache is not tested on the server, it needs a map server with a cache folder.
+- Pipe plugin: credential gView Server, `IGisServerConnector`, the nodes Render Map and Seed Tile Cache with a one-page PDF writer, examples. Tests against a fake connector (tiles of a geometry per scale against `Grid`, bundles, runs, limits, the requests per action, a busy bundle, PDF structure). No test against an in-process gView Server yet.
+- `gView.Cmd.RenderTileCache`: `-action`, also fixed: a bbox inside the cache extent was refused and one outside accepted.
 - Docs (gview-pipe, en and de): the credential and both nodes on the gView GIS page, the access type TileCache for administrators of gView Server. gView docs: the new access type and the GeoJSON service parameter.
 - An existing server without these changes still works for Render Map without geometry highlight and for Seed Tile Cache with *Render missing*; the node says which server version the other choices need when the server refuses them.

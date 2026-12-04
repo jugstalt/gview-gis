@@ -45,7 +45,21 @@ internal sealed class FakeNodeContext(object parameters, IReadOnlyDictionary<str
     public TParameters GetParameters<TParameters>(PipeItem? item = null, int itemIndex = 0) where TParameters : class, new()
         => RawParameters.Deserialize<TParameters>(PipeJson.Options)!;
 
-    public JsonNode? Evaluate(string template, PipeItem? item = null, int itemIndex = 0) => throw new NotSupportedException();
+    /// <summary>Only a template that is one path, e.g. <c>{{ $json.properties.id }}</c>; the engine isn't here.</summary>
+    public JsonNode? Evaluate(string template, PipeItem? item = null, int itemIndex = 0)
+    {
+        var path = template.Trim();
+        if (!path.StartsWith("{{ $json", StringComparison.Ordinal) || !path.EndsWith("}}", StringComparison.Ordinal))
+        {
+            throw new NotSupportedException(template);
+        }
+        JsonNode? node = item?.Json;
+        foreach (var name in path[8..^2].Trim().Split('.', StringSplitOptions.RemoveEmptyEntries))
+        {
+            node = node?[name];
+        }
+        return node?.DeepClone();
+    }
     public PipeExpressionScope CreateExpressionScope(PipeItem? item = null, int itemIndex = 0) => throw new NotSupportedException();
     public Task<PipeCredential> GetCredentialAsync(string credentialId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
