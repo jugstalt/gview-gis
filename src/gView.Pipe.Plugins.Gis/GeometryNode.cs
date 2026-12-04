@@ -44,7 +44,13 @@ public enum GisGeometryOperation
     Smooth,
 
     [PipeEnumValue("The point on a line at a distance from its start or at a fraction of its length, optionally beside the line", Label = "Point at distance")]
-    PointAtDistance
+    PointAtDistance,
+
+    [PipeEnumValue("One item per part: a polygon of several parts gives one per part with its holes, a line one per path, a multipoint one per point; e.g. each forest on its own after a dissolve", Label = "Split parts")]
+    SplitParts,
+
+    [PipeEnumValue("Fills the holes of polygons smaller than Min area, e.g. clearings under 500 m²; Min area 0 fills every hole. Needs a projected srs for a Min area", Label = "Remove holes")]
+    RemoveHoles
 }
 
 public enum GisCapStyle
@@ -94,9 +100,14 @@ public sealed class GeometryParameters
     [Range(0, double.MaxValue)]
     public double MaxSegmentLength { get; set; } = 10;
 
-    [PipeParameter(Label = "Property", Order = 6, Expressions = false, ShowWhen = nameof(Operation), ShowWhenValues = ["area", "length"],
-        Description = "Name of the property for the result, e.g. area_m2; empty is area or length")]
+    [PipeParameter(Label = "Property", Order = 6, Expressions = false, ShowWhen = nameof(Operation), ShowWhenValues = ["area", "length", "splitParts"],
+        Description = "Name of the property for the result, e.g. area_m2; empty is area or length. For Split parts the number of the part (1, 2, …), e.g. part; empty writes none")]
     public string Property { get; set; } = "";
+
+    [PipeParameter(Label = "Min area", Order = 15, Expressions = false, ShowWhen = nameof(Operation), ShowWhenValues = ["splitParts", "removeHoles"],
+        Description = "In units of the srs, e.g. 1 (m²): Split parts drops polygon parts that are smaller, e.g. slivers; Remove holes fills holes that are smaller, 0 fills all")]
+    [Range(0, double.MaxValue)]
+    public double MinArea { get; set; }
 
     [PipeParameter(Label = "Iterations", Order = 11, Expressions = false, ShowWhen = nameof(Operation), ShowWhenValues = ["smooth"],
         Description = "How often the corners are cut, e.g. 2; every round doubles the vertices")]
@@ -135,8 +146,8 @@ public sealed class GeometryParameters
 
 [PipeNode("5a8e2c41-7b3d-4f9a-b1e6-0c4d8f2a6e93", "Geometry",
     Category = "GIS",
-    Description = "Changes the geometry of each GeoJSON item: buffer, offset curve, smooth, point at a distance, centroid, hull, simplify, make valid, densify; "
-                  + "or writes its area or length into a property. Works on the coordinates of the items with SpatialNET.")]
+    Description = "Changes the geometry of each GeoJSON item: buffer, offset curve, smooth, point at a distance, centroid, hull, simplify, make valid, densify, "
+                  + "remove holes; splits it into its parts; or writes its area or length into a property. Works on the coordinates of the items with SpatialNET.")]
 [PipeNodeExamples]
 public sealed class GeometryNode : IPipeNode<GeometryParameters>
 {
@@ -155,7 +166,7 @@ public sealed class GeometryNode : IPipeNode<GeometryParameters>
             cancellationToken.ThrowIfCancellationRequested();
             var item = items[i];
             var parameters = context.GetParameters<GeometryParameters>(item, i);
-            if (Process(item, GisSpatial.Geometry(item), parameters) is { } result)
+            foreach (var result in Process(item, GisSpatial.Geometry(item), parameters))
             {
                 output.Add(result.Changed ? GisSpatial.WithGeometry(result.Item, result.Geometry) : result.Item);
             }
@@ -180,7 +191,7 @@ public sealed class GeometryNode : IPipeNode<GeometryParameters>
             progress.Step();
             var parameters = fixedParameters ?? context.GetParameters<GeometryParameters>(item, index);
             index++;
-            if (Process(item, geometry, parameters) is { } result)
+            foreach (var result in Process(item, geometry, parameters))
             {
                 writer.Add(GisFeature.FromItem(result.Item, result.Changed ? result.Geometry : geometry, useGeometry: true));
             }
@@ -189,8 +200,8 @@ public sealed class GeometryNode : IPipeNode<GeometryParameters>
         return PipeNodeResult.FromMain([await writer.CompleteAsync(cancellationToken)]);
     }
 
-    /// <summary>The result for one item, or null when it is dropped; <c>Changed</c> says whether the geometry is new.</summary>
-    static private (PipeItem Item, IGeometry2D? Geometry, bool Changed)? Process(PipeItem item, IGeometry2D? geometry, GeometryParameters parameters)
+    /// <summary>The results for one item: none when it is dropped, several for Split parts; <c>Changed</c> says whether the geometry is new.</summary>
+    static private IEnumerable<(PipeItem Item, IGeometry2D? Geometry, bool Changed)> Process(PipeItem item, IGeometry2D? geometry, GeometryParameters parameters)
     {
         if (parameters.Operation is GisGeometryOperation.Area or GisGeometryOperation.Length)
         {
@@ -201,15 +212,69 @@ public sealed class GeometryNode : IPipeNode<GeometryParameters>
             var name = string.IsNullOrWhiteSpace(parameters.Property) ? parameters.Operation.ToString().ToLowerInvariant() : parameters.Property.Trim();
             properties[name] = geometry is null ? null
                 : parameters.Operation == GisGeometryOperation.Area ? geometry.Area() : geometry.Length();
-            return (result, geometry, false);
+            yield return (result, geometry, false);
+            yield break;
+        }
+
+        if (parameters.Operation == GisGeometryOperation.SplitParts)
+        {
+            if (geometry is null)
+            {
+                if (parameters.KeepEmpty)
+                {
+                    yield return (item, null, true);
+                }
+                yield break;
+            }
+            if (parameters.MinArea > 0)
+            {
+                GisSpatial.RequireProjected(GisSpatial.Srs(item), "Min area");
+            }
+
+            var number = 0;
+            foreach (var part in Parts(geometry))
+            {
+                if (part is IPolygon2D && parameters.MinArea > 0 && part.Area() < parameters.MinArea)
+                {
+                    continue;   // a sliver
+                }
+                var result = item.Clone();
+                if (!string.IsNullOrWhiteSpace(parameters.Property))
+                {
+                    var properties = result.Json["properties"] as JsonObject ?? new JsonObject();
+                    result.Json["properties"] = properties;
+                    properties[parameters.Property.Trim()] = ++number;
+                }
+                yield return (result, part, true);
+            }
+            yield break;
         }
 
         var changed = geometry is null ? null : Apply(geometry, parameters, GisSpatial.Srs(item));
         if (changed is null || GisSpatial.IsEmpty(changed))
         {
-            return parameters.KeepEmpty ? (item, null, true) : null;
+            if (parameters.KeepEmpty)
+            {
+                yield return (item, null, true);
+            }
+            yield break;
         }
-        return (item, changed, true);
+        yield return (item, changed, true);
+    }
+
+    /// <summary>
+    /// The parts of a geometry, each a geometry of its own: a polygon part with its holes, a path of a line, a point of a
+    /// multipoint. The parts are taken from the WKB of the geometry, where they are geometries already.
+    /// </summary>
+    static internal IEnumerable<IGeometry2D> Parts(IGeometry2D geometry)
+    {
+        if (geometry is IPoint2D || GisSpatial.IsEmpty(geometry))
+        {
+            return GisSpatial.IsEmpty(geometry) ? [] : [geometry];
+        }
+        return GisFeatureFile.WkbBounds.Parts(GisFeature.ToWkb(geometry)!)
+            .Select(wkb => new GisFeature { Wkb = wkb }.Geometry())
+            .OfType<IGeometry2D>();
     }
 
     static private IGeometry2D? Apply(IGeometry2D geometry, GeometryParameters parameters, int? srs)
@@ -265,6 +330,14 @@ public sealed class GeometryNode : IPipeNode<GeometryParameters>
                 };
             case GisGeometryOperation.Smooth:
                 return geometry.Smooth(parameters.Iterations, SmoothingMethod.Chaikin, factory);
+            case GisGeometryOperation.RemoveHoles:
+                if (parameters.MinArea > 0)
+                {
+                    GisSpatial.RequireProjected(srs, "Min area");
+                }
+                return geometry is IPolygon2D withHoles
+                    ? withHoles.RemoveHoles(parameters.MinArea > 0 ? parameters.MinArea : double.PositiveInfinity, factory)
+                    : geometry;   // only polygons have holes
             case GisGeometryOperation.PointAtDistance:
                 if (geometry is not IPolyline2D line)
                 {

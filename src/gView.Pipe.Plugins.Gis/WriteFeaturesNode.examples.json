@@ -145,5 +145,21 @@
       { "featureClass": "lv_lines", "where": "", "updated": 414539 }
     ],
     "verified": false
+  },
+  {
+    "title": "Rebuild the spatial index after a large import",
+    "description": "In a gView FDB the index is rebuilt after writing: Auto does it only when the feature class has none or new features lie outside its bounds, Always every time. Other data sources keep their index themselves.",
+    "parameters": {
+      "featureClass": "measurements",
+      "mode": "insert",
+      "spatialIndex": "always"
+    },
+    "input": [
+      { "type": "Feature", "geometry": { "type": "Point", "coordinates": [ -2500, 215000 ] }, "properties": { "value": 3.2 } }
+    ],
+    "output": [
+      { "type": "Feature", "id": 1, "geometry": { "type": "Point", "coordinates": [ -2500, 215000 ] }, "properties": { "value": 3.2 } }
+    ],
+    "verified": false
   }
 ]

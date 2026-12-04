@@ -163,6 +163,44 @@ static internal class GisFeatureFile
             Scan(wkb, ref position, ref minX, ref minY, ref maxX, ref maxY);
         }
 
+        /// <summary>
+        /// The WKB of each part of a multi geometry (multipoint, multilinestring, multipolygon or collection): every part is
+        /// a geometry of its own with byte order and type. Any other geometry is its only part.
+        /// </summary>
+        static public List<byte[]> Parts(byte[] wkb)
+        {
+            var position = 0;
+            var littleEndian = wkb[position++] == 1;
+            var type = UInt(wkb, ref position, littleEndian);
+            if ((type & 0xE0000000) != 0)
+            {
+                if ((type & 0x20000000) != 0)
+                {
+                    position += 4;   // srid
+                }
+                type &= 0x1FFFFFFF;
+            }
+            else
+            {
+                type %= 1000;
+            }
+            if (type is not (4 or 5 or 6 or 7))
+            {
+                return [wkb];
+            }
+
+            var count = UInt(wkb, ref position, littleEndian);
+            var parts = new List<byte[]>((int)count);
+            double minX = 0, minY = 0, maxX = 0, maxY = 0;
+            for (var i = 0; i < count; i++)
+            {
+                var start = position;
+                Scan(wkb, ref position, ref minX, ref minY, ref maxX, ref maxY);
+                parts.Add(wkb[start..position]);
+            }
+            return parts;
+        }
+
         static private void Scan(ReadOnlySpan<byte> wkb, ref int position, ref double minX, ref double minY, ref double maxX, ref double maxY)
         {
             var littleEndian = wkb[position++] == 1;

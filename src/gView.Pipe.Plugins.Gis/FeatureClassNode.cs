@@ -28,7 +28,10 @@ public enum GisFeatureClassOperation
     Truncate,
 
     [PipeEnumValue("Deletes the feature class with all its features; needs Allow schema changes")]
-    Delete
+    Delete,
+
+    [PipeEnumValue("Rebuilds the spatial index of a feature class of a gView FDB from its features, e.g. after writing without one", Label = "Rebuild spatial index")]
+    RebuildSpatialIndex
 }
 
 public enum GisIfExists
@@ -51,7 +54,7 @@ public sealed class FeatureClassParameters
 
     [PipeOptions(Refreshable = true, AllowCustomValue = true)]
     [PipeParameter(Label = "Feature class", Order = 3, Placeholder = "lv_lines",
-        ShowWhen = nameof(Operation), ShowWhenValues = ["describe", "create", "createIfNotExists", "truncate", "delete"],
+        ShowWhen = nameof(Operation), ShowWhenValues = ["describe", "create", "createIfNotExists", "truncate", "delete", "rebuildSpatialIndex"],
         Description = "Name of the feature class, e.g. lv_lines_test; for Create, empty takes the name of the schema")]
     public string FeatureClass { get; set; } = "";
 
@@ -75,6 +78,15 @@ public sealed class FeatureClassParameters
         Description = "EPSG code of the new feature class, e.g. 31256; 0 takes the srs of the schema")]
     [Range(0, int.MaxValue)]
     public int TargetSrs { get; set; }
+
+    [PipeParameter(Label = "Index bounds", Order = 9, Advanced = true, ShowWhen = nameof(Operation), ShowWhenValues = ["create", "createIfNotExists", "rebuildSpatialIndex"],
+        Description = "Bounds of the spatial index of a gView FDB in the srs of the feature class, e.g. [-115000, 140000, 75000, 400000]; empty takes the default of the dataset, or the extent of the data")]
+    public JsonNode? IndexBounds { get; set; }
+
+    [PipeParameter(Label = "Index levels", Order = 10, Expressions = false, Advanced = true, ShowWhen = nameof(Operation), ShowWhenValues = ["create", "createIfNotExists", "rebuildSpatialIndex"],
+        Description = "Depth of the BinaryTree2 of a gView FDB, e.g. 16; 0 follows the number of features")]
+    [Range(0, 62)]
+    public int IndexLevels { get; set; }
 }
 
 [PipeNode("e7b1c9d3-5f2a-4e8b-a6c4-3d9f1b7e2a58", "Feature Class",
@@ -130,9 +142,12 @@ public sealed class FeatureClassNode : IPipeNode<FeatureClassParameters>, IPipeP
             {
                 GisFeatureClassOperation.Describe => GisSchema.ToItem(await GisDatasets.FeatureClassAsync(dataset, parameters.FeatureClass)),
                 GisFeatureClassOperation.Create or GisFeatureClassOperation.CreateIfNotExists
-                    => await CreateAsync(dataset, credential, parameters, Schema(parameters.Schema, items.Count > 0 ? items[i] : null)),
+                    => await CreateAsync(dataset, credential, parameters, Schema(parameters.Schema, items.Count > 0 ? items[i] : null), context.Logger),
                 GisFeatureClassOperation.Truncate => await TruncateAsync(dataset, credential, parameters.FeatureClass),
                 GisFeatureClassOperation.Delete => await DeleteAsync(dataset, credential, parameters.FeatureClass),
+                GisFeatureClassOperation.RebuildSpatialIndex => await GisSpatialIndex.RebuildAsync(context, dataset,
+                    (await GisDatasets.FeatureClassAsync(dataset, parameters.FeatureClass)).Name,
+                    GisSpatialIndex.Bounds(parameters.IndexBounds), parameters.IndexLevels, cancellationToken),
                 _ => throw new PipeException($"Unknown operation {parameters.Operation}")
             };
             context.Logger.LogInformation("{Operation} {FeatureClass}", parameters.Operation, item["name"]?.ToString());
@@ -181,7 +196,9 @@ public sealed class FeatureClassNode : IPipeNode<FeatureClassParameters>, IPipeP
             ?? throw new PipeException("The schema must be an object, e.g. the output of Describe");
     }
 
-    static internal async Task<JsonObject> CreateAsync(IFeatureDataset dataset, GisDatasourceCredential credential, FeatureClassParameters parameters, JsonObject schema)
+    /// <param name="inherited">The index definition of the source of a copy; the parameters win.</param>
+    static internal async Task<JsonObject> CreateAsync(IFeatureDataset dataset, GisDatasourceCredential credential, FeatureClassParameters parameters, JsonObject schema,
+        ILogger logger, GisSpatialIndex.Inherited? inherited = null)
     {
         var name = !string.IsNullOrWhiteSpace(parameters.FeatureClass)
             ? parameters.FeatureClass.Trim()
@@ -223,6 +240,10 @@ public sealed class FeatureClassNode : IPipeNode<FeatureClassParameters>, IPipeP
         // the database may have changed the case of the name
         var created = await FindAsync(dataset, name)
             ?? throw new PipeException($"The feature class '{name}' was created but can't be opened: {dataset.LastErrorMessage}");
+        if (GisSpatialIndex.HasGeometry(created))
+        {
+            await GisSpatialIndex.ApplyOnCreateAsync(dataset, created.Name, GisSpatialIndex.Bounds(parameters.IndexBounds), parameters.IndexLevels, inherited, logger);
+        }
         return GisSchema.ToItem(created);
     }
 

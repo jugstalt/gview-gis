@@ -28,6 +28,16 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   in Morton order, in blocks of 1,000 on all processors (*Threads*, Advanced) and then 16 results at a time, with one
   grid, so borders shared by neighbours cancel in SpatialNET before the overlay. The land use of a cadastre (3.1
   million polygons, 26 groups) in 14 minutes instead of more than four hours; needs SpatialNET 0.10.0-preview.10.
+- gView.Pipe plugin, Geometry node: *Split parts* (one item per part of a multipart geometry, with its holes and the
+  properties; *Min area* drops slivers, *Property* numbers the parts) and *Remove holes* (fills holes smaller than
+  *Min area*), for items and feature sets, e.g. the single forests of a dissolve for rendering at every scale; tests.
+- gView.Pipe plugin: spatial index of gView FDB feature classes (ADR 0008). Feature Class and Copy Feature Class
+  define it on create (*Index bounds*, *Index levels*; else the index of an FDB source, the extent of the source or
+  the dataset default), Write Features and Copy keep it after writing (*Spatial index*: Auto, Always, Never), and
+  Feature Class has the operation *Rebuild spatial index*. Before, the nodes created feature classes without index.
+- FDB: `IFDBSpatialIndexMaintenance` (index info, apply, rebuild with progress, extend extent, levels from the count)
+  for all storages, used by `FDB.CreateFeatureClass` too, which no longer writes a BinaryTree2 definition over the
+  R-Tree of SpatiaLite and GeoPackage storage.
 - gView.Pipe plugin: progress of the feature set nodes, on the node in the editor (gview-pipe ADR 0048) and in the
   log every 10 seconds and at every step: count, share of the total (counted by the data source meanwhile), rate,
   groups and what the node does, e.g. waiting for the data source to sort.

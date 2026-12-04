@@ -29,7 +29,7 @@ namespace gView.DataSources.Fdb.MSAccess
     /// <summary>
     /// Zusammenfassung f�r AccessFDB.
     /// </summary>
-    public abstract class AccessFDB : IFeatureDatabase3, IImageDB, IFeatureUpdater, IAltertable, gView.Framework.Offline.IFeatureDatabaseReplication, IEditableDatabase, IImplementsBinarayTreeDef, IAlterDatabase, IDatabaseNames, IDisposable, IFDBDatabase
+    public abstract partial class AccessFDB : IFeatureDatabase3, IImageDB, IFeatureUpdater, IAltertable, gView.Framework.Offline.IFeatureDatabaseReplication, IEditableDatabase, IImplementsBinarayTreeDef, IAlterDatabase, IDatabaseNames, IDisposable, IFDBDatabase, IFDBSpatialIndexMaintenance
     {
         protected IFormatProvider _nhi = System.Globalization.CultureInfo.InvariantCulture.NumberFormat;
 

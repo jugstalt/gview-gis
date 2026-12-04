@@ -111,5 +111,41 @@
       }
     ],
     "verified": false
+  },
+  {
+    "title": "Create a feature class in a gView FDB with a spatial index",
+    "description": "Index bounds (in the srs of the feature class) and levels define the BinaryTree2 of a gView FDB, so features are placed while they are written. Without bounds the dataset's default applies, or Write Features builds the index from the data.",
+    "parameters": {
+      "operation": "createIfNotExists",
+      "featureClass": "lv_lines",
+      "indexBounds": [ -115000, 140000, 75000, 400000 ],
+      "indexLevels": 16
+    },
+    "input": [
+      {
+        "name": "lv_lines", "geometryType": "polyline", "srs": 31256,
+        "fields": [ { "name": "line_id", "type": "text", "size": 20, "nullable": true } ]
+      }
+    ],
+    "output": [
+      {
+        "name": "lv_lines", "geometryType": "polyline", "srs": 31256, "idField": "FDB_OID", "shapeField": "FDB_SHAPE",
+        "fields": [ { "name": "line_id", "type": "text", "size": 20, "nullable": true } ]
+      }
+    ],
+    "verified": false
+  },
+  {
+    "title": "Rebuild the spatial index of a feature class",
+    "description": "Calculates the extent and places every feature anew in the index of a gView FDB, e.g. for a feature class written without one. Empty bounds take the extent of the data, levels 0 follow the number of features.",
+    "parameters": {
+      "operation": "rebuildSpatialIndex",
+      "featureClass": "lv_lines"
+    },
+    "input": [ {} ],
+    "output": [
+      { "name": "lv_lines", "storage": "Classic", "seconds": 12.4, "bounds": [ -98211.5, 151402.3, 61877.9, 388120.6 ], "levels": 16 }
+    ],
+    "verified": false
   }
 ]

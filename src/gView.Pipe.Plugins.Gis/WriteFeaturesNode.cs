@@ -1,6 +1,7 @@
 using gView.Framework.Core.Data;
 using gView.Framework.Core.Data.Cursors;
 using gView.Framework.Core.FDB;
+using gView.Framework.Core.Geometry;
 using gView.Framework.Data.Filters;
 using gView.Pipe.Abstraction;
 using gView.Pipe.Abstraction.Data;
@@ -112,6 +113,10 @@ public sealed class WriteFeaturesParameters
         Description = "Features per write call, each in its own transaction; 0 uses the suggestion of the data source")]
     [Range(0, 100000)]
     public int BatchSize { get; set; }
+
+    [PipeParameter(Label = "Spatial index", Order = 12, Expressions = false, Advanced = true, ShowWhen = nameof(Mode), ShowWhenValues = ["insert", "update", "upsert"],
+        Description = "When the spatial index of a gView FDB feature class is rebuilt after writing")]
+    public GisSpatialIndexMode SpatialIndex { get; set; } = GisSpatialIndexMode.Auto;
 }
 
 [PipeNode("8d2f4b6a-1c3e-4f5a-9b7d-0e2c4a6b8d13", "Write Features",
@@ -185,13 +190,16 @@ public sealed class WriteFeaturesNode : IPipeNode<WriteFeaturesParameters>, IPip
 
         if (input.IsSets)
         {
-            return await WriteSetsAsync(context, input, writer, featureClass, parameters, batchSize, cancellationToken);
+            var setsResult = await WriteSetsAsync(context, input, writer, featureClass, parameters, batchSize, cancellationToken);
+            await AfterWriteAsync(context, dataset, featureClass, parameters, writer, cancellationToken);
+            return setsResult;
         }
 
         var result = await writer.WriteAsync(items.Select(item => new WriteEntry(item, null)).ToList(), cancellationToken);
         LogIgnored(context, writer, featureClass);
         context.Logger.LogInformation("{Mode}: {Count} feature(s) of {Items} item(s) written to {FeatureClass}, {Errors} item(s) failed",
             parameters.Mode, result.Written.Count, items.Count, featureClass.Name, result.Errors.Count);
+        await AfterWriteAsync(context, dataset, featureClass, parameters, writer, cancellationToken);
 
         var written = result.Written.Select(w => Written(w.Entry.Item, w.Oid)).ToList();
         return parameters.OnError == GisWriteOnError.SkipItem
@@ -254,6 +262,13 @@ public sealed class WriteFeaturesNode : IPipeNode<WriteFeaturesParameters>, IPip
             ? PipeNodeResult.FromPorts((PipePorts.Main, [summary]), (PipePorts.Error, [await errors.CompleteAsync(cancellationToken)]))
             : PipeNodeResult.FromMain([summary]);
     }
+
+    // the spatial index of a gView FDB after features were added or changed; deleting leaves it as it is
+    static private Task AfterWriteAsync(IPipeNodeContext context, IFeatureDataset dataset, IFeatureClass featureClass, WriteFeaturesParameters parameters,
+        Writer writer, CancellationToken cancellationToken)
+        => parameters.Mode is GisWriteMode.Insert or GisWriteMode.Update or GisWriteMode.Upsert
+            ? GisSpatialIndex.AfterWriteAsync(context, dataset, featureClass, parameters.SpatialIndex, writer.Envelope, cancellationToken)
+            : Task.CompletedTask;
 
     static private void LogIgnored(IPipeNodeContext context, Writer writer, IFeatureClass featureClass)
     {
@@ -319,6 +334,9 @@ public sealed class WriteFeaturesNode : IPipeNode<WriteFeaturesParameters>, IPip
 
         /// <summary>Names of item properties the feature class has no field for.</summary>
         public HashSet<string> IgnoredProperties { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>The envelope of the geometries written, in the srs of the feature class; null without geometries.</summary>
+        public IEnvelope? Envelope { get; private set; }
 
         /// <summary>Insert, update, upsert or delete, as the mode says.</summary>
         public Task<WriteResult> WriteAsync(IReadOnlyList<WriteEntry> entries, CancellationToken cancellationToken) => _parameters.Mode switch
@@ -630,6 +648,7 @@ public sealed class WriteFeaturesNode : IPipeNode<WriteFeaturesParameters>, IPip
                 var itemSrs = GisSpatialReferences.ToEpsg(item.Json["srs"])
                     ?? (_parameters.ItemSrs > 0 ? _parameters.ItemSrs : _classSrs);
                 feature.Shape = GisSpatialReferences.Project(geometry, itemSrs, _classSrs);
+                Envelope = GisSpatialIndex.Union(Envelope, feature.Shape);
             }
 
             return feature;

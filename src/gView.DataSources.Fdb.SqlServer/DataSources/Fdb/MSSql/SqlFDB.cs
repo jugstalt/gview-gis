@@ -2040,6 +2040,9 @@ namespace gView.DataSources.Fdb.MSSql
         }
 
         #region Rebuild Spatial Index
+        // FDB_NID is a bigint on SQL Server
+        override protected int MaxSpatialIndexLevels => 62;
+
         async public override Task<bool> RebuildSpatialIndexDef(string fcName, BinaryTreeDef def, EventHandler callback)
         {
             if (_seVersion > 0)

@@ -1,7 +1,9 @@
 using gView.Framework.Core.Data;
 using gView.Framework.Core.Data.Cursors;
 using gView.Framework.Core.FDB;
+using gView.Framework.Core.Geometry;
 using gView.Framework.Data;
+using gView.Framework.Geometry;
 using gView.Pipe.Abstraction;
 using gView.Pipe.Abstraction.Data;
 using gView.Pipe.Abstraction.Nodes;
@@ -78,6 +80,19 @@ public sealed class CopyFeatureClassParameters
         Description = "Features per write call, each in its own transaction; 0 uses the suggestion of the data source")]
     [Range(0, 100000)]
     public int BatchSize { get; set; }
+
+    [PipeParameter(Label = "Index bounds", Order = 14, Advanced = true, ShowWhen = nameof(Mode), ShowWhenValues = ["create", "replace"],
+        Description = "Bounds of the spatial index of a gView FDB target in its srs, e.g. [-115000, 140000, 75000, 400000]; empty takes those of a gView FDB source, or the extent of the data")]
+    public JsonNode? IndexBounds { get; set; }
+
+    [PipeParameter(Label = "Index levels", Order = 15, Expressions = false, Advanced = true, ShowWhen = nameof(Mode), ShowWhenValues = ["create", "replace"],
+        Description = "Depth of the BinaryTree2 of a gView FDB target, e.g. 16; 0 follows the number of features")]
+    [Range(0, 62)]
+    public int IndexLevels { get; set; }
+
+    [PipeParameter(Label = "Spatial index", Order = 16, Expressions = false, Advanced = true,
+        Description = "When the spatial index of a gView FDB target is rebuilt after copying")]
+    public GisSpatialIndexMode SpatialIndex { get; set; } = GisSpatialIndexMode.Auto;
 }
 
 [PipeNode("5a9c3e7b-4d1f-4b82-8e6a-7c0d2f4b9a31", "Copy Feature Class",
@@ -139,9 +154,10 @@ public sealed class CopyFeatureClassNode : IPipeNode<CopyFeatureClassParameters>
         // the schema first: a failure here changes nothing but the target
         var target = parameters.Mode == GisCopyMode.Append
             ? await GisDatasets.FeatureClassAsync(targetDataset, targetName)
-            : await CreateTargetAsync(targetDataset, targetCredential, source, targetName, parameters);
+            : await CreateTargetAsync(targetDataset, targetCredential, source, sourceDataset, targetName, parameters, context.Logger);
 
-        var count = await CopyAsync(source, target, parameters, where, cancellationToken);
+        var (count, written) = await CopyAsync(source, target, parameters, where, cancellationToken);
+        await GisSpatialIndex.AfterWriteAsync(context, targetDataset, target, parameters.SpatialIndex, written, cancellationToken);
         stopwatch.Stop();
         context.Logger.LogInformation("{Count} feature(s) copied from {Source} to {Target} in {Seconds:0.0} s",
             count, source.Name, target.Name, stopwatch.Elapsed.TotalSeconds);
@@ -156,7 +172,7 @@ public sealed class CopyFeatureClassNode : IPipeNode<CopyFeatureClassParameters>
     }
 
     static private async Task<IFeatureClass> CreateTargetAsync(IFeatureDataset dataset, GisDatasourceCredential credential, IFeatureClass source,
-        string name, CopyFeatureClassParameters parameters)
+        IFeatureDataset sourceDataset, string name, CopyFeatureClassParameters parameters, ILogger logger)
     {
         // the same code as the node Feature Class: the schema of the source with the extra and left out fields
         await FeatureClassNode.CreateAsync(dataset, credential, new FeatureClassParameters
@@ -166,15 +182,43 @@ public sealed class CopyFeatureClassNode : IPipeNode<CopyFeatureClassParameters>
             IfExists = parameters.Mode == GisCopyMode.Replace ? GisIfExists.Replace : GisIfExists.Fail,
             TargetSrs = parameters.TargetSrs,
             AdditionalFields = parameters.AdditionalFields,
-            ExcludeFields = parameters.ExcludeFields
-        }, GisSchema.ToItem(source));
+            ExcludeFields = parameters.ExcludeFields,
+            IndexBounds = parameters.IndexBounds,
+            IndexLevels = parameters.IndexLevels
+        }, GisSchema.ToItem(source), logger, await InheritedIndexAsync(source, sourceDataset, parameters));
 
         return await GisDatasets.FeatureClassAsync(dataset, name);
     }
 
-    static private async Task<int> CopyAsync(IFeatureClass source, IFeatureClass target, CopyFeatureClassParameters parameters, string where,
+    /// <summary>
+    /// The index definition of the source when the target has its srs: that of a gView FDB source, else the extent of the
+    /// source. In another srs the target builds its index from the copied data.
+    /// </summary>
+    static private async Task<GisSpatialIndex.Inherited?> InheritedIndexAsync(IFeatureClass source, IFeatureDataset sourceDataset, CopyFeatureClassParameters parameters)
+    {
+        var sourceSrs = GisSpatialReferences.Epsg(source);
+        if (parameters.TargetSrs > 0 && parameters.TargetSrs != sourceSrs)
+        {
+            return null;
+        }
+
+        if (sourceDataset.Database is IFDBSpatialIndexMaintenance maintenance
+            && await maintenance.SpatialIndexInfo(source.Name) is { Exists: true, HasFixedBounds: true } info)
+        {
+            return new GisSpatialIndex.Inherited(info.Bounds, info.Levels, info.StorageType, 0);
+        }
+        if (source.Envelope is { } envelope && !Envelope.IsNull(envelope))
+        {
+            return new GisSpatialIndex.Inherited(envelope, 0, null, Math.Max(await source.CountFeatures(), 0));
+        }
+        return null;
+    }
+
+    /// <returns>The number of copied features and their envelope in the srs of the target.</returns>
+    static private async Task<(int Count, IEnvelope? Envelope)> CopyAsync(IFeatureClass source, IFeatureClass target, CopyFeatureClassParameters parameters, string where,
         CancellationToken cancellationToken)
     {
+        IEnvelope? envelope = null;
         var updater = GisDatasets.Updater(target);
         var batchSize = parameters.BatchSize > 0
             ? parameters.BatchSize
@@ -216,6 +260,7 @@ public sealed class CopyFeatureClassNode : IPipeNode<CopyFeatureClassParameters>
             cancellationToken.ThrowIfCancellationRequested();
 
             var copy = new Feature { Shape = feature.Shape };
+            envelope = GisSpatialIndex.Union(envelope, feature.Shape);
             foreach (var field in feature.Fields)
             {
                 if (targetFields.Contains(field.Name) && !excluded.Contains(field.Name))
@@ -235,7 +280,7 @@ public sealed class CopyFeatureClassNode : IPipeNode<CopyFeatureClassParameters>
         {
             total += await WriteAsync(updater, target, batch, total);
         }
-        return total;
+        return (total, envelope);
     }
 
     static private async Task<int> WriteAsync(IFeatureUpdater updater, IFeatureClass target, List<IFeature> batch, int copied)

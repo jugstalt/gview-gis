@@ -1,5 +1,29 @@
 [
   {
+    "title": "Each forest on its own after a dissolve",
+    "description": "Split parts makes one item per part of a multipart geometry, with the holes of the part and the properties of the item; Min area drops slivers, Property numbers the parts.",
+    "parameters": { "operation": "splitParts", "minArea": 1, "property": "part" },
+    "input": [
+      { "type": "Feature", "geometry": { "type": "MultiPolygon", "coordinates": [ [ [ [ 0, 0 ], [ 10, 0 ], [ 10, 10 ], [ 0, 10 ], [ 0, 0 ] ] ], [ [ [ 100, 100 ], [ 105, 100 ], [ 105, 105 ], [ 100, 105 ], [ 100, 100 ] ] ], [ [ [ 200, 200 ], [ 200.1, 200 ], [ 200.1, 200.1 ], [ 200, 200.1 ], [ 200, 200 ] ] ] ] }, "properties": { "landuse": "Wald" }, "srs": 31256 }
+    ],
+    "output": [
+      { "type": "Feature", "geometry": { "type": "Polygon", "coordinates": [ [ [ 0, 0 ], [ 10, 0 ], [ 10, 10 ], [ 0, 10 ], [ 0, 0 ] ] ] }, "properties": { "landuse": "Wald", "part": 1 }, "srs": 31256 },
+      { "type": "Feature", "geometry": { "type": "Polygon", "coordinates": [ [ [ 100, 100 ], [ 105, 100 ], [ 105, 105 ], [ 100, 105 ], [ 100, 100 ] ] ] }, "properties": { "landuse": "Wald", "part": 2 }, "srs": 31256 }
+    ],
+    "verified": false
+  },
+  {
+    "title": "Fill the clearings of forests smaller than 500 m²",
+    "parameters": { "operation": "removeHoles", "minArea": 500 },
+    "input": [
+      { "type": "Feature", "geometry": { "type": "Polygon", "coordinates": [ [ [ 0, 0 ], [ 100, 0 ], [ 100, 100 ], [ 0, 100 ], [ 0, 0 ] ], [ [ 10, 10 ], [ 10, 20 ], [ 20, 20 ], [ 20, 10 ], [ 10, 10 ] ] ] }, "properties": { "landuse": "Wald" }, "srs": 31256 }
+    ],
+    "output": [
+      { "type": "Feature", "geometry": { "type": "Polygon", "coordinates": [ [ [ 0, 0 ], [ 100, 0 ], [ 100, 100 ], [ 0, 100 ], [ 0, 0 ] ] ] }, "properties": { "landuse": "Wald" }, "srs": 31256 }
+    ],
+    "verified": false
+  },
+  {
     "title": "Buffer lines by half their width",
     "description": "The distance is evaluated per item; the properties stay.",
     "parameters": { "operation": "buffer", "distance": "{{ $json.properties.width / 2 }}", "capStyle": "flat" },

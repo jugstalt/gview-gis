@@ -49,5 +49,29 @@
       }
     ],
     "verified": false
+  },
+  {
+    "title": "Copy into a gView FDB with a spatial index",
+    "description": "The target is a gView FDB: Index bounds and levels define its BinaryTree2 before the copy, so every feature is placed while it is written. Empty bounds take the index of a gView FDB source, or the extent of the data after the copy.",
+    "parameters": {
+      "sourceFeatureClass": "lv_lines",
+      "targetFeatureClass": "lv_lines",
+      "mode": "replace",
+      "indexBounds": [ -115000, 140000, 75000, 400000 ],
+      "indexLevels": 16,
+      "spatialIndex": "auto"
+    },
+    "input": [
+      { }
+    ],
+    "output": [
+      {
+        "source": "lv_lines",
+        "target": "lv_lines",
+        "copied": 120345,
+        "seconds": 44.1
+      }
+    ],
+    "verified": false
   }
 ]

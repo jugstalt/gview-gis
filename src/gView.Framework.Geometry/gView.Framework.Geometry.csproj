@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -23,7 +23,7 @@
   <ItemGroup>
     <PackageReference Include="Proj4Net.Core" Version="2.26.4702" />
     <!-- Flows to all dependents (gView's public geometry classes implement its interfaces), but only this project uses it (ADR 0002) -->
-    <PackageReference Include="SpatialNET.Extensions" Version="0.10.0-preview.9" />
+    <PackageReference Include="SpatialNET.Extensions" Version="0.10.0-preview.10" />
   </ItemGroup>
 
   <ItemGroup>
