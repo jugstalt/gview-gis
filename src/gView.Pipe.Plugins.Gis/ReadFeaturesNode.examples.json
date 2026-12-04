@@ -166,5 +166,21 @@
       }
     ],
     "verified": false
+  },
+  {
+    "title": "Read a zipped shape file from a mail",
+    "description": "Source File reads the attachment data of every input item, e.g. of the Email Trigger: a ZIP with shape files, a GeoPackage, a GeoJSON or a GML. With one feature class in the file, Feature class stays empty.",
+    "parameters": {
+      "source": "file",
+      "attachment": "data"
+    },
+    "input": [
+      { "subject": "New hydrants", "$binary": { "data": { "fileName": "hydrants.zip", "mimeType": "application/zip" } } }
+    ],
+    "output": [
+      { "type": "Feature", "id": 1, "geometry": { "type": "Point", "coordinates": [ -67812.4, 215340.1 ] }, "properties": { "hydrant_id": "H-17", "pressure": 6.5 }, "srs": 31256 },
+      { "type": "Feature", "id": 2, "geometry": { "type": "Point", "coordinates": [ -67790.8, 215362.7 ] }, "properties": { "hydrant_id": "H-18", "pressure": 6.1 }, "srs": 31256 }
+    ],
+    "verified": false
   }
 ]

@@ -22,5 +22,8 @@ public sealed class GisPluginStartup : IPipePluginStartup
 
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IPipeRecordBinaryConverter, GisWkbConverter>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IPipeRecordSource, GisRecordSource>());
+
+        // temp folders of files that a stopped service left behind (ADR 0010)
+        GisTempFolder.CleanUp(TimeSpan.FromDays(1));
     }
 }

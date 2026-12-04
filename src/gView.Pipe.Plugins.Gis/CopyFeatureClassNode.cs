@@ -28,24 +28,51 @@ public enum GisCopyMode
 
 public sealed class CopyFeatureClassParameters
 {
-    [Required, PipeCredential(GisDatasourceCredential.TypeId)]
-    [PipeParameter(Label = "Source data source", Order = 1, Expressions = false, Description = "gView Datasource credential the features come from")]
+    [PipeParameter(Label = "Source", Order = 0, Expressions = false,
+        Description = "Where the features come from: a credential, or a file attached to each input item, e.g. a zipped shape file from a mail")]
+    public GisSource Source { get; set; } = GisSource.Credential;
+
+    [PipeCredential(GisDatasourceCredential.TypeId)]
+    [PipeParameter(Label = "Source data source", Order = 1, Expressions = false, ShowWhen = nameof(Source), ShowWhenValues = ["credential"],
+        Description = "gView Datasource credential the features come from")]
     public string? SourceCredentialId { get; set; }
 
-    [Required, PipeOptions(Refreshable = true, AllowCustomValue = true), PipeParameter(Label = "Source feature class", Order = 2, Expressions = false,
-        Description = "Feature class to copy, one of the source data source")]
+    [PipeParameter(Label = "Source attachment", Order = 1, Expressions = false, ShowWhen = nameof(Source), ShowWhenValues = ["file"],
+        Description = "Attachment of the input item that holds the file, e.g. data; .gpkg, .fdb, .zip with shape files, .geojson or .gml")]
+    public string SourceAttachment { get; set; } = GisFiles.DefaultAttachment;
+
+    [PipeParameter(Label = "Source format", Order = 1, Expressions = false, Advanced = true, ShowWhen = nameof(Source), ShowWhenValues = ["file"],
+        Description = "Format of the source file when its name doesn't tell, e.g. GeoPackage; Auto goes by the extension")]
+    public GisFileFormat SourceFormat { get; set; } = GisFileFormat.Auto;
+
+    [PipeOptions(Refreshable = true, AllowCustomValue = true), PipeParameter(Label = "Source feature class", Order = 2, Expressions = false,
+        Description = "Feature class to copy, one of the source data source; for a file with one feature class it may stay empty")]
     public string SourceFeatureClass { get; set; } = "";
 
-    [Required, PipeCredential(GisDatasourceCredential.TypeId)]
-    [PipeParameter(Label = "Target data source", Order = 3, Expressions = false, Description = "gView Datasource credential the features go to; may be the same")]
+    [PipeParameter(Label = "Target", Order = 3, Expressions = false,
+        Description = "Where the features go: a credential, or a new file attached to the output item, e.g. a GeoPackage from a zipped shape file")]
+    public GisTarget Target { get; set; } = GisTarget.Credential;
+
+    [PipeCredential(GisDatasourceCredential.TypeId)]
+    [PipeParameter(Label = "Target data source", Order = 3, Expressions = false, ShowWhen = nameof(Target), ShowWhenValues = ["credential"],
+        Description = "gView Datasource credential the features go to; may be the same")]
     public string? TargetCredentialId { get; set; }
+
+    [PipeParameter(Label = "Target file name", Order = 3, ShowWhen = nameof(Target), ShowWhenValues = ["file"],
+        Description = "Name of the new file, e.g. lines.gpkg; the extension picks the format, empty: the target feature class as GeoPackage")]
+    public string TargetFileName { get; set; } = "";
+
+    [PipeParameter(Label = "Target format", Order = 3, Expressions = false, Advanced = true, ShowWhen = nameof(Target), ShowWhenValues = ["file"],
+        Description = "Format of the new file when its name doesn't tell, e.g. Shape files (ZIP); Auto goes by the extension, else GeoPackage")]
+    public GisFileFormat TargetFormat { get; set; } = GisFileFormat.Auto;
 
     [PipeOptions(Refreshable = true, AllowCustomValue = true)]
     [PipeParameter(Label = "Target feature class", Order = 4, Expressions = false, Placeholder = "lv_lines_copy",
         Description = "Name of the target feature class; empty takes the name of the source")]
     public string TargetFeatureClass { get; set; } = "";
 
-    [PipeParameter(Label = "Mode", Order = 5, Expressions = false, Description = "Create, add to or replace the target feature class")]
+    [PipeParameter(Label = "Mode", Order = 5, Expressions = false,
+        Description = "Create, add to or replace the target feature class; a new file is always created, so Append needs a credential")]
     public GisCopyMode Mode { get; set; } = GisCopyMode.Create;
 
     [PipeParameter(Label = "Where", Order = 6, Code = true, CodeLanguage = "sql",
@@ -97,7 +124,8 @@ public sealed class CopyFeatureClassParameters
 
 [PipeNode("5a9c3e7b-4d1f-4b82-8e6a-7c0d2f4b9a31", "Copy Feature Class",
     Category = "GIS",
-    Description = "Copies a feature class, with its schema and features, to the same or another gView data source. "
+    Description = "Copies a feature class, with its schema and features, to the same or another gView data source, from a file attached to the item or into a new file, "
+                  + "e.g. a zipped shape file into a GeoPackage. "
                   + "The features go from one data source to the other without passing through the workflow, so it suits volumes too large for items. "
                   + "Needs Allow schema changes in the credential of the target to create or replace it.")]
 [PipeNodeExamples]
@@ -132,43 +160,102 @@ public sealed class CopyFeatureClassNode : IPipeNode<CopyFeatureClassParameters>
         // the where clause is never evaluated
         var where = context.RawParameters["where"]?.GetValue<string>() ?? "";
         var parameters = context.GetParameters<CopyFeatureClassParameters>(items.Count > 0 ? items[0] : null);
-        if (string.IsNullOrEmpty(parameters.SourceCredentialId) || string.IsNullOrEmpty(parameters.TargetCredentialId))
+        if (parameters.Source == GisSource.Credential)
+        {
+            return PipeNodeResult.FromMain([await CopyOneAsync(context, null, parameters, where, cancellationToken)]);
+        }
+
+        // a file source: one copy per input item, each with the file attached to it (ADR 0010)
+        var output = new List<PipeItem>();
+        for (var i = 0; i < items.Count; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            output.Add(await CopyOneAsync(context, items[i], i == 0 ? parameters : context.GetParameters<CopyFeatureClassParameters>(items[i], i), where, cancellationToken));
+        }
+        return PipeNodeResult.FromMain(output);
+    }
+
+    /// <summary>One copy: from a credential or the file of <paramref name="item"/>, to a credential or a new file attached to the result.</summary>
+    static private async Task<PipeItem> CopyOneAsync(IPipeNodeContext context, PipeItem? item, CopyFeatureClassParameters parameters, string where,
+        CancellationToken cancellationToken)
+    {
+        if ((parameters.Source == GisSource.Credential && string.IsNullOrEmpty(parameters.SourceCredentialId))
+            || (parameters.Target == GisTarget.Credential && string.IsNullOrEmpty(parameters.TargetCredentialId)))
         {
             throw new PipeException("Select the source and the target data source");
         }
-
-        var sourceCredential = await context.GetCredentialAsync<GisDatasourceCredential>(parameters.SourceCredentialId, cancellationToken);
-        var targetCredential = await context.GetCredentialAsync<GisDatasourceCredential>(parameters.TargetCredentialId, cancellationToken);
-
-        var stopwatch = Stopwatch.StartNew();
-        using var sourceDataset = await GisDatasets.OpenAsync(sourceCredential);
-        using var targetDataset = await GisDatasets.OpenAsync(targetCredential);
-
-        var source = await GisDatasets.FeatureClassAsync(sourceDataset, parameters.SourceFeatureClass);
-        var targetName = string.IsNullOrWhiteSpace(parameters.TargetFeatureClass) ? source.Name : parameters.TargetFeatureClass.Trim();
-        if (parameters.SourceCredentialId == parameters.TargetCredentialId && targetName.Equals(source.Name, StringComparison.OrdinalIgnoreCase))
+        if (parameters.Source == GisSource.Credential && string.IsNullOrWhiteSpace(parameters.SourceFeatureClass))
         {
-            throw new PipeException($"Source and target are the same feature class '{source.Name}'; give the target another name or data source");
+            throw new PipeException("Enter the source feature class");
+        }
+        if (parameters.Target == GisTarget.File && parameters.Mode == GisCopyMode.Append)
+        {
+            throw new PipeException("A new file starts empty, so there is nothing to append to; choose Create, or a target credential");
         }
 
-        // the schema first: a failure here changes nothing but the target
-        var target = parameters.Mode == GisCopyMode.Append
-            ? await GisDatasets.FeatureClassAsync(targetDataset, targetName)
-            : await CreateTargetAsync(targetDataset, targetCredential, source, sourceDataset, targetName, parameters, context.Logger);
+        var stopwatch = Stopwatch.StartNew();
+        using var temp = parameters.Source == GisSource.File || parameters.Target == GisTarget.File ? new GisTempFolder(context.ExecutionId) : null;
 
-        var (count, written) = await CopyAsync(source, target, parameters, where, cancellationToken);
-        await GisSpatialIndex.AfterWriteAsync(context, targetDataset, target, parameters.SpatialIndex, written, cancellationToken);
-        stopwatch.Stop();
-        context.Logger.LogInformation("{Count} feature(s) copied from {Source} to {Target} in {Seconds:0.0} s",
-            count, source.Name, target.Name, stopwatch.Elapsed.TotalSeconds);
+        var sourceCredential = parameters.Source == GisSource.File
+            ? await GisFiles.OpenAsync(context, item!, parameters.SourceAttachment, parameters.SourceFormat, temp!, cancellationToken)
+            : await context.GetCredentialAsync<GisDatasourceCredential>(parameters.SourceCredentialId!, cancellationToken);
+        var targetFormat = parameters.Target == GisTarget.File ? GisFiles.TargetFormat(parameters.TargetFormat, parameters.TargetFileName) : GisFileFormat.Auto;
 
-        return PipeNodeResult.FromMain([new PipeItem(new JsonObject
+        GisFiles.NewFile? file = null;
+        string sourceName, targetName;
+        int count;
+        using (var sourceDataset = await GisDatasets.OpenAsync(sourceCredential))
         {
-            ["source"] = source.Name,
-            ["target"] = target.Name,
-            ["copied"] = count,
-            ["seconds"] = Math.Round(stopwatch.Elapsed.TotalSeconds, 2)
-        })]);
+            var source = parameters.Source == GisSource.File
+                ? await GisFiles.FeatureClassAsync(sourceDataset, parameters.SourceFeatureClass)
+                : await GisDatasets.FeatureClassAsync(sourceDataset, parameters.SourceFeatureClass);
+            targetName = string.IsNullOrWhiteSpace(parameters.TargetFeatureClass) ? source.Name : parameters.TargetFeatureClass.Trim();
+            if (parameters.Source == GisSource.Credential && parameters.Target == GisTarget.Credential
+                && parameters.SourceCredentialId == parameters.TargetCredentialId && targetName.Equals(source.Name, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new PipeException($"Source and target are the same feature class '{source.Name}'; give the target another name or data source");
+            }
+
+            GisDatasourceCredential targetCredential;
+            if (parameters.Target == GisTarget.File)
+            {
+                file = await GisFiles.CreateAsync(temp!, targetFormat, GisFiles.TargetFileName(parameters.TargetFileName, targetName, targetFormat), targetName);
+                targetCredential = file.Credential;
+            }
+            else
+            {
+                targetCredential = await context.GetCredentialAsync<GisDatasourceCredential>(parameters.TargetCredentialId!, cancellationToken);
+            }
+
+            using var targetDataset = await GisDatasets.OpenAsync(targetCredential);
+            // the schema first: a failure here changes nothing but the target
+            var target = parameters.Mode == GisCopyMode.Append
+                ? await GisDatasets.FeatureClassAsync(targetDataset, targetName)
+                : await CreateTargetAsync(targetDataset, targetCredential, source, sourceDataset, targetName, parameters, context.Logger);
+
+            (count, var written) = await CopyAsync(source, target, parameters, where, cancellationToken);
+            await GisSpatialIndex.AfterWriteAsync(context, targetDataset, target, parameters.SpatialIndex, written, cancellationToken);
+            sourceName = source.Name;
+            targetName = target.Name;
+        }
+
+        var result = new PipeItem(new JsonObject
+        {
+            ["source"] = sourceName,
+            ["target"] = targetName,
+            ["copied"] = count
+        });
+        if (file is not null)
+        {
+            // the datasets are closed: the file is complete
+            result.Json["fileName"] = file.FileName;
+            result.Binary[GisFiles.DefaultAttachment] = await file.AttachAsync(context, cancellationToken);
+        }
+        stopwatch.Stop();
+        result.Json["seconds"] = Math.Round(stopwatch.Elapsed.TotalSeconds, 2);
+        context.Logger.LogInformation("{Count} feature(s) copied from {Source} to {Target} in {Seconds:0.0} s",
+            count, sourceName, file?.FileName ?? targetName, stopwatch.Elapsed.TotalSeconds);
+        return result;
     }
 
     static private async Task<IFeatureClass> CreateTargetAsync(IFeatureDataset dataset, GisDatasourceCredential credential, IFeatureClass source,
@@ -207,9 +294,16 @@ public sealed class CopyFeatureClassNode : IPipeNode<CopyFeatureClassParameters>
         {
             return new GisSpatialIndex.Inherited(info.Bounds, info.Levels, info.StorageType, 0);
         }
-        if (source.Envelope is { } envelope && !Envelope.IsNull(envelope))
+        try
         {
-            return new GisSpatialIndex.Inherited(envelope, 0, null, Math.Max(await source.CountFeatures(), 0));
+            if (source.Envelope is { } envelope && !Envelope.IsNull(envelope))
+            {
+                return new GisSpatialIndex.Inherited(envelope, 0, null, Math.Max(await source.CountFeatures(), 0));
+            }
+        }
+        catch (NotImplementedException)
+        {
+            // e.g. GeoJSON knows neither: the target builds its index from the copied data
         }
         return null;
     }
@@ -280,6 +374,7 @@ public sealed class CopyFeatureClassNode : IPipeNode<CopyFeatureClassParameters>
         {
             total += await WriteAsync(updater, target, batch, total);
         }
+        WriteFeaturesNode.Flush(updater, target);
         return (total, envelope);
     }
 

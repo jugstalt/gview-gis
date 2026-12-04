@@ -31,11 +31,17 @@ public enum GisDatasourceType
     FdbSqlite,
 
     [PipeEnumValue("Any other gView dataset plugin, by its plugin GUID", Label = "Other (plugin GUID)")]
-    Other
+    Other,
+
+    [PipeEnumValue("A GeoJSON file or URL, e.g. D:\\data\\stops.geojson or https://example.com/stops.geojson; read only, always EPSG:4326", Label = "GeoJSON")]
+    GeoJson,
+
+    [PipeEnumValue("A GML file with its schema (.xsd) next to it, e.g. D:\\data\\parcels.gml, or a folder of them, whose files are the feature classes", Label = "GML")]
+    Gml
 }
 
 [PipeCredentialType(TypeId, "gView Datasource",
-    Description = "A data source of gView GIS (PostGIS, SDE, shape files, …) for Read Features and Write Features")]
+    Description = "A data source of gView GIS (PostGIS, SDE, shape files, GeoPackage, GeoJSON, GML, …) for Read Features and Write Features")]
 public sealed class GisDatasourceCredential
 {
     public const string TypeId = "4f3b8e52-9c1d-4a7e-b6f0-2d5a9e8c1b37";
@@ -64,8 +70,25 @@ public sealed class GisDatasourceCredential
         [GisDatasourceType.GeoPackage] = new("35c6d28f-7c69-4639-b8c9-26e64762da00"),
         [GisDatasourceType.FdbPostgreSql] = new("33254063-133D-4b17-AAE2-46AF7A7DA733"),
         [GisDatasourceType.FdbSqlServer] = new("3B870AB5-8BE0-4a00-911D-ECC6C83DD6B4"),
-        [GisDatasourceType.FdbSqlite] = new("36DEB6AC-EA0C-4B37-91F1-B2E397351555")
+        [GisDatasourceType.FdbSqlite] = new("36DEB6AC-EA0C-4B37-91F1-B2E397351555"),
+        [GisDatasourceType.GeoJson] = new("CD6E9CE5-6D67-49C4-8638-393503903011"),
+        // the GML dataset, not its database: only the dataset opens a single file
+        [GisDatasourceType.Gml] = new("DBABE7F1-FE46-4731-AB2B-8A324C60554E")
     };
+
+    /// <summary>
+    /// The connection string as the dataset plugin wants it: GeoJSON takes <c>target=…;name=…</c>, the others the text as it is.
+    /// </summary>
+    public string DatasetConnectionString()
+    {
+        var text = ConnectionString.Trim();
+        if (Type != GisDatasourceType.GeoJson || text.Contains("target=", StringComparison.OrdinalIgnoreCase))
+        {
+            return text;
+        }
+        var name = System.IO.Path.GetFileNameWithoutExtension(text.Split('?')[0].TrimEnd('/', '\\'));
+        return $"target={text};name={(string.IsNullOrEmpty(name) ? "geojson" : name)}";
+    }
 
     /// <summary>The gView plugin GUID of the dataset type.</summary>
     public Guid DatasetPluginGuid()

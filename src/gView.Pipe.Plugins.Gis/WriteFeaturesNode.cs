@@ -63,15 +63,33 @@ public enum GisUnknownProperties
 
 public sealed class WriteFeaturesParameters
 {
-    [Required, PipeCredential(GisDatasourceCredential.TypeId)]
-    [PipeParameter(Label = "Data source", Order = 1, Expressions = false, Description = "gView Datasource credential, e.g. the PostGIS database of the grid")]
+    [PipeParameter(Label = "Target", Order = 0, Expressions = false,
+        Description = "Where the features go: a credential, or a new file attached to the output item, e.g. a GeoPackage to mail")]
+    public GisTarget Target { get; set; } = GisTarget.Credential;
+
+    [PipeCredential(GisDatasourceCredential.TypeId)]
+    [PipeParameter(Label = "Data source", Order = 1, Expressions = false, ShowWhen = nameof(Target), ShowWhenValues = ["credential"],
+        Description = "gView Datasource credential, e.g. the PostGIS database of the grid")]
     public string? CredentialId { get; set; }
 
-    [Required, PipeOptions(Refreshable = true, AllowCustomValue = true), PipeParameter(Label = "Feature class", Order = 2, Expressions = false,
-        Description = "Feature class (table) to write, one of the data source")]
+    [PipeParameter(Label = "File name", Order = 1, ShowWhen = nameof(Target), ShowWhenValues = ["file"],
+        Description = "Name of the new file, e.g. lines.gpkg or lines_{{ $now.toFormat('yyyyMMdd') }}.zip; the extension picks the format, empty: the feature class as GeoPackage")]
+    public string FileName { get; set; } = "";
+
+    [PipeParameter(Label = "Format", Order = 1, Expressions = false, Advanced = true, ShowWhen = nameof(Target), ShowWhenValues = ["file"],
+        Description = "Format of the new file when the file name doesn't tell, e.g. Shape files (ZIP); Auto goes by the extension, else GeoPackage")]
+    public GisFileFormat FileFormat { get; set; } = GisFileFormat.Auto;
+
+    [PipeOptions(Refreshable = true, AllowCustomValue = true), PipeParameter(Label = "Feature class", Order = 2, Expressions = false,
+        Description = "Feature class (table) to write, one of the data source; in a new file the name of its feature class, empty: the file name")]
     public string FeatureClass { get; set; } = "";
 
-    [PipeParameter(Label = "Mode", Order = 3, Expressions = false, Description = "Add, change or remove features")]
+    [PipeParameter(Label = "Schema", Order = 2, Advanced = true, ShowWhen = nameof(Target), ShowWhenValues = ["file"],
+        Description = "Schema of the new feature class as Describe of Feature Class gives it, e.g. {{ $('Describe').item.json }}; empty: guessed from the first 1,000 features")]
+    public JsonNode? Schema { get; set; }
+
+    [PipeParameter(Label = "Mode", Order = 3, Expressions = false, ShowWhen = nameof(Target), ShowWhenValues = ["credential"],
+        Description = "Add, change or remove features; a new file is always written with Insert")]
     public GisWriteMode Mode { get; set; } = GisWriteMode.Insert;
 
     [PipeParameter(Label = "Where", Order = 4, Code = true, CodeLanguage = "sql", ShowWhen = nameof(Mode), ShowWhenValues = ["updateWhere"],
@@ -122,7 +140,8 @@ public sealed class WriteFeaturesParameters
 [PipeNode("8d2f4b6a-1c3e-4f5a-9b7d-0e2c4a6b8d13", "Write Features",
     Category = "GIS",
     Description = "Writes GeoJSON items as features into a gView data source (PostGIS, SDE, shape files, …): "
-                  + "insert, update, upsert or delete by a key field, or fixed values for all features of a where clause. Geometries are projected into the coordinate system of the feature class.")]
+                  + "insert, update, upsert or delete by a key field, or fixed values for all features of a where clause. Geometries are projected into the coordinate system of the feature class. "
+                  + "Or into a new file (GeoPackage, zipped shape files, gView FDB, GML) attached to the output item.")]
 [PipeNodeExamples]
 public sealed class WriteFeaturesNode : IPipeNode<WriteFeaturesParameters>, IPipeParameterOptions, IPipeDynamicPorts, IPipeNodeTitle
 {
@@ -160,14 +179,76 @@ public sealed class WriteFeaturesNode : IPipeNode<WriteFeaturesParameters>, IPip
 
         // one feature class for all items: these parameters take no expressions
         var parameters = context.GetParameters<WriteFeaturesParameters>(items.Count > 0 && !input.IsSets ? items[0] : null);
+        if (parameters.Target == GisTarget.File)
+        {
+            return await WriteFileAsync(context, input, parameters, cancellationToken);
+        }
         if (string.IsNullOrEmpty(parameters.CredentialId))
         {
             throw new PipeException("Select a data source");
         }
+        if (string.IsNullOrWhiteSpace(parameters.FeatureClass))
+        {
+            throw new PipeException("Enter the feature class to write");
+        }
         var credential = await context.GetCredentialAsync<GisDatasourceCredential>(parameters.CredentialId, cancellationToken);
 
         using var dataset = await GisDatasets.OpenAsync(credential);
-        var featureClass = await GisDatasets.FeatureClassAsync(dataset, parameters.FeatureClass);
+        return (await WriteToAsync(context, input, parameters, dataset, parameters.FeatureClass, cancellationToken)).Result;
+    }
+
+    /// <summary>
+    /// Target File (ADR 0010): a new file in the temp folder with a feature class made for the items, written with Insert
+    /// and attached as <c>data</c> to one item <c>{ featureClass, written, failed, fileName }</c>; Error as with a credential.
+    /// </summary>
+    static private async Task<PipeNodeResult> WriteFileAsync(IPipeNodeContext context, GisInput input, WriteFeaturesParameters parameters, CancellationToken cancellationToken)
+    {
+        if (parameters.Mode != GisWriteMode.Insert)
+        {
+            throw new PipeException("A new file starts empty, so it is written with Insert; Update, Upsert, Delete and Update where need a credential");
+        }
+        var format = GisFiles.TargetFormat(parameters.FileFormat, parameters.FileName);
+        var className = !string.IsNullOrWhiteSpace(parameters.FeatureClass) ? parameters.FeatureClass.Trim()
+            : !string.IsNullOrWhiteSpace(parameters.FileName) ? Path.GetFileNameWithoutExtension(GisFiles.SafeFileName(parameters.FileName, "features"))
+            : "features";
+        var fileName = GisFiles.TargetFileName(parameters.FileName, className, format);
+        var schema = FeatureClassNode.SchemaOf(parameters.Schema)
+                     ?? await GisSchemaGuess.FromInputAsync(input, className, parameters.ItemSrs, cancellationToken);
+
+        using var temp = new GisTempFolder(context.ExecutionId);
+        var file = await GisFiles.CreateAsync(temp, format, fileName, className);
+        Outcome outcome;
+        string created;
+        using (var dataset = await GisDatasets.OpenAsync(file.Credential))
+        {
+            var createdSchema = await FeatureClassNode.CreateAsync(dataset, file.Credential, new FeatureClassParameters { FeatureClass = className }, schema, context.Logger);
+            created = createdSchema["name"]?.ToString() ?? className;
+            outcome = await WriteToAsync(context, input, parameters, dataset, created, cancellationToken);
+        }
+
+        var summary = new PipeItem(new JsonObject
+        {
+            ["featureClass"] = created,
+            ["written"] = outcome.Written,
+            ["failed"] = outcome.Failed,
+            ["fileName"] = fileName
+        });
+        summary.Binary[GisFiles.DefaultAttachment] =await file.AttachAsync(context, cancellationToken);
+        context.Logger.LogInformation("{Count:N0} feature(s) written into the new file {FileName}", outcome.Written, fileName);
+
+        return outcome.Result.Outputs.TryGetValue(PipePorts.Error, out var errors)
+            ? PipeNodeResult.FromPorts((PipePorts.Main, [summary]), (PipePorts.Error, errors))
+            : PipeNodeResult.FromMain([summary]);
+    }
+
+    /// <summary>What a write gives: the result of the node and the numbers.</summary>
+    private sealed record Outcome(PipeNodeResult Result, long Written, long Failed);
+
+    static private async Task<Outcome> WriteToAsync(IPipeNodeContext context, GisInput input, WriteFeaturesParameters parameters, IFeatureDataset dataset,
+        string featureClassName, CancellationToken cancellationToken)
+    {
+        var items = input.Items;
+        var featureClass = await GisDatasets.FeatureClassAsync(dataset, featureClassName);
         var updater = GisDatasets.Updater(featureClass);
         var batchSize = parameters.BatchSize > 0
             ? parameters.BatchSize
@@ -180,31 +261,42 @@ public sealed class WriteFeaturesNode : IPipeNode<WriteFeaturesParameters>, IPip
             var where = context.RawParameters["where"]?.GetValue<string>() ?? "";
             var updated = await writer.UpdateWhereAsync(where, context.Logger, cancellationToken);
             context.Logger.LogInformation("Update where: {Count} feature(s) of {FeatureClass} updated", updated, featureClass.Name);
-            return PipeNodeResult.FromMain([new PipeItem(new JsonObject
+            return new Outcome(PipeNodeResult.FromMain([new PipeItem(new JsonObject
             {
                 ["featureClass"] = featureClass.Name,
                 ["where"] = where,
                 ["updated"] = updated
-            })]);
+            })]), updated, 0);
         }
 
         if (input.IsSets)
         {
-            var setsResult = await WriteSetsAsync(context, input, writer, featureClass, parameters, batchSize, cancellationToken);
+            var (setsResult, setsWritten, setsFailed) = await WriteSetsAsync(context, input, writer, featureClass, parameters, batchSize, cancellationToken);
+            Flush(updater, featureClass);
             await AfterWriteAsync(context, dataset, featureClass, parameters, writer, cancellationToken);
-            return setsResult;
+            return new Outcome(setsResult, setsWritten, setsFailed);
         }
 
         var result = await writer.WriteAsync(items.Select(item => new WriteEntry(item, null)).ToList(), cancellationToken);
+        Flush(updater, featureClass);
         LogIgnored(context, writer, featureClass);
         context.Logger.LogInformation("{Mode}: {Count} feature(s) of {Items} item(s) written to {FeatureClass}, {Errors} item(s) failed",
             parameters.Mode, result.Written.Count, items.Count, featureClass.Name, result.Errors.Count);
         await AfterWriteAsync(context, dataset, featureClass, parameters, writer, cancellationToken);
 
         var written = result.Written.Select(w => Written(w.Entry.Item, w.Oid)).ToList();
-        return parameters.OnError == GisWriteOnError.SkipItem
+        return new Outcome(parameters.OnError == GisWriteOnError.SkipItem
             ? PipeNodeResult.FromPorts((PipePorts.Main, written), (PipePorts.Error, result.Errors.Select(e => Failed(e.Entry.Item, e.Message))))
-            : PipeNodeResult.FromMain(written);
+            : PipeNodeResult.FromMain(written), result.Written.Count, result.Errors.Count);
+    }
+
+    /// <summary>File databases (GML) keep what was inserted until they are flushed; the others do nothing.</summary>
+    static internal void Flush(IFeatureUpdater updater, IFeatureClass featureClass)
+    {
+        if (updater is IFileFeatureDatabase file && !file.Flush(featureClass))
+        {
+            throw new PipeException($"Can't save the features of '{featureClass.Name}': {file.LastErrorMessage}");
+        }
     }
 
     /// <summary>
@@ -212,7 +304,7 @@ public sealed class WriteFeaturesNode : IPipeNode<WriteFeaturesParameters>, IPip
     /// Main gets one item with the numbers, Error (Skip item) a record set of the features that failed, each with
     /// the reason in its property <c>error</c>.
     /// </summary>
-    static private async Task<PipeNodeResult> WriteSetsAsync(IPipeNodeContext context, GisInput input, Writer writer, IFeatureClass featureClass,
+    static private async Task<(PipeNodeResult Result, long Written, long Failed)> WriteSetsAsync(IPipeNodeContext context, GisInput input, Writer writer, IFeatureClass featureClass,
         WriteFeaturesParameters parameters, int batchSize, CancellationToken cancellationToken)
     {
         input = await GisFeatureSets.DetachAsync(context, input, parameters.CredentialId, cancellationToken);
@@ -258,9 +350,9 @@ public sealed class WriteFeaturesNode : IPipeNode<WriteFeaturesParameters>, IPip
         });
         context.Logger.LogInformation("{Mode}: {Written:N0} feature(s) written to {FeatureClass}, {Failed:N0} failed", parameters.Mode, written, featureClass.Name, failed);
 
-        return errors is not null
+        return (errors is not null
             ? PipeNodeResult.FromPorts((PipePorts.Main, [summary]), (PipePorts.Error, [await errors.CompleteAsync(cancellationToken)]))
-            : PipeNodeResult.FromMain([summary]);
+            : PipeNodeResult.FromMain([summary]), written, failed);
     }
 
     // the spatial index of a gView FDB after features were added or changed; deleting leaves it as it is

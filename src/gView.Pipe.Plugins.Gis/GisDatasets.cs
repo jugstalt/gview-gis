@@ -22,20 +22,21 @@ static internal class GisDatasets
             throw new PipeException($"The gView dataset plugin {plugin.GetType().Name} misses dependencies (e.g. native libraries) in this installation");
         }
 
+        var connectionString = credential.DatasetConnectionString();
         if (plugin is IFileFeatureDatabase fileDatabase)
         {
-            if (!await fileDatabase.Open(credential.ConnectionString))
+            if (!await fileDatabase.Open(connectionString))
             {
                 throw new PipeException($"Can't open the data source: {fileDatabase.LastErrorMessage}");
             }
 
-            return await fileDatabase.GetDataset(credential.ConnectionString)
+            return await fileDatabase.GetDataset(connectionString)
                 ?? throw new PipeException("The data source has no dataset");
         }
 
         if (plugin is IFeatureDataset dataset)
         {
-            await dataset.SetConnectionString(credential.ConnectionString);
+            await dataset.SetConnectionString(connectionString);
             if (!await dataset.Open())
             {
                 dataset.Dispose();

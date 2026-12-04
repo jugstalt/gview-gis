@@ -46,6 +46,14 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   the item (*Source srs* for items without one) and optional datum grid shifts (`.gsb` in `PROJ_LIB`), *Bounding
   box*, *Vertices*, *Vertex count* and *Grid* (rectangles or hexagons, row and col from the origin of the srs, *Max
   cells*). All on items and record sets; examples and tests.
+- gView.Pipe plugin: files as data sources ([ADR 0010](docs/adr/0010-pipe-files-as-data-sources.md)). Read
+  Features and Copy Feature Class read with *Source* File the attachment of each input item (GeoPackage, gView FDB,
+  a ZIP with shape files, GeoJSON, GML with its `.xsd`); Write Features and Copy Feature Class write with *Target*
+  File a new file attached as `data` (GeoPackage, FDB, shape files or GML as ZIP). Write guesses the schema of the
+  new file from the first 1,000 features (or takes *Schema*); the format comes from the extension or *Format*. The
+  files live in `<temp>/gview-pipe-gis/<execution>/<guid>` while the node runs; ZIPs are unpacked only there,
+  without `..` entries, within 4 GB and 10,000 entries. The gView Datasource credential gets the types GeoJSON and
+  GML. Write Features and Copy flush file databases (GML) after writing. Examples and tests.
 - gView.Pipe plugin, Geometry node: *Split parts* (one item per part of a multipart geometry, with its holes and the
   properties; *Min area* drops slivers, *Property* numbers the parts) and *Remove holes* (fills holes smaller than
   *Min area*), for items and feature sets, e.g. the single forests of a dissolve for rendering at every scale; tests.

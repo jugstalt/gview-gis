@@ -170,6 +170,12 @@ public sealed class FeatureClassNode : IPipeNode<FeatureClassParameters>, IPipeP
             }))
             .ToList();
 
+    /// <summary>A schema parameter of another node, e.g. Schema of Write Features; null when it is empty.</summary>
+    static internal JsonObject? SchemaOf(JsonNode? schema)
+        => schema is null || (schema is JsonValue value && value.TryGetValue<string>(out var text) && string.IsNullOrWhiteSpace(text))
+            ? null
+            : Schema(schema, null);
+
     // the schema parameter, or the input item when it is empty; JSON text is parsed
     static private JsonObject Schema(JsonNode? schema, PipeItem? item)
     {

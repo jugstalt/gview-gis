@@ -73,5 +73,29 @@
       }
     ],
     "verified": false
+  },
+  {
+    "title": "Turn a zipped shape file into a GeoPackage",
+    "description": "Source File and Target File convert the format: the shape file attached to the item goes into a new GeoPackage, with the schema of the source, attached to the output as data.",
+    "parameters": {
+      "source": "file",
+      "target": "file",
+      "targetFileName": "parcels.gpkg",
+      "targetFeatureClass": "parcels"
+    },
+    "input": [
+      { "fileName": "parcels.zip", "$binary": { "data": { "fileName": "parcels.zip", "mimeType": "application/zip" } } }
+    ],
+    "output": [
+      {
+        "source": "parcels",
+        "target": "parcels",
+        "copied": 1832,
+        "fileName": "parcels.gpkg",
+        "seconds": 0.9,
+        "$binary": { "data": { "fileName": "parcels.gpkg", "mimeType": "application/geopackage+sqlite3" } }
+      }
+    ],
+    "verified": false
   }
 ]

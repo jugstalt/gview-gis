@@ -46,18 +46,31 @@ public enum GisReadOutput
     [PipeEnumValue("One item that stands for the features, read now into the temp folder of the run; the nodes behind read them one by one, e.g. millions of parcels for If and a dissolve", Label = "Record set")]
     RecordSet,
 
-    [PipeEnumValue("One item that stands for the features; every node that takes it reads them from the data source when it runs, e.g. for a single dissolve", Label = "Record set (read on demand)")]
+    [PipeEnumValue("One item that stands for the features; every node that takes it reads them from the data source when it runs, e.g. for a single dissolve; not for a file, which is gone when the node ends", Label = "Record set (read on demand)")]
     RecordSetOnDemand
 }
 
 public sealed class ReadFeaturesParameters
 {
-    [Required, PipeCredential(GisDatasourceCredential.TypeId)]
-    [PipeParameter(Label = "Data source", Order = 1, Expressions = false, Description = "gView Datasource credential, e.g. the PostGIS database of the grid")]
+    [PipeParameter(Label = "Source", Order = 0, Expressions = false,
+        Description = "Where the features come from: a credential, or a file attached to each input item, e.g. a zipped shape file from a mail")]
+    public GisSource Source { get; set; } = GisSource.Credential;
+
+    [PipeCredential(GisDatasourceCredential.TypeId)]
+    [PipeParameter(Label = "Data source", Order = 1, Expressions = false, ShowWhen = nameof(Source), ShowWhenValues = ["credential"],
+        Description = "gView Datasource credential, e.g. the PostGIS database of the grid")]
     public string? CredentialId { get; set; }
 
-    [Required, PipeOptions(Refreshable = true, AllowCustomValue = true), PipeParameter(Label = "Feature class", Order = 2, Expressions = false,
-        Description = "Feature class (table) to read, one of the data source")]
+    [PipeParameter(Label = "Attachment", Order = 1, Expressions = false, ShowWhen = nameof(Source), ShowWhenValues = ["file"],
+        Description = "Attachment of the input item that holds the file, e.g. data; .gpkg, .fdb, .zip with shape files, .geojson or .gml")]
+    public string Attachment { get; set; } = GisFiles.DefaultAttachment;
+
+    [PipeParameter(Label = "Format", Order = 1, Expressions = false, Advanced = true, ShowWhen = nameof(Source), ShowWhenValues = ["file"],
+        Description = "Format of the file when its name doesn't tell, e.g. GeoPackage for a file named export.bin; Auto goes by the extension")]
+    public GisFileFormat Format { get; set; } = GisFileFormat.Auto;
+
+    [PipeOptions(Refreshable = true, AllowCustomValue = true), PipeParameter(Label = "Feature class", Order = 2, Expressions = false,
+        Description = "Feature class (table) to read, one of the data source; for a file with one feature class it may stay empty")]
     public string FeatureClass { get; set; } = "";
 
     [PipeParameter(Label = "Where", Order = 3, Code = true, CodeLanguage = "sql",
@@ -114,7 +127,8 @@ public sealed class ReadFeaturesParameters
 
 [PipeNode("c3a5e7f1-2b4d-4c6e-8a0f-1d3b5c7e9f21", "Read Features",
     Category = "GIS", Version = 2,
-    Description = "Reads features of a gView data source (PostGIS, SDE, shape files, …) as GeoJSON items, once per input item. "
+    Description = "Reads features of a gView data source (PostGIS, SDE, shape files, …) or of a file attached to the item "
+                  + "(GeoPackage, zipped shape files, GeoJSON, GML) as GeoJSON items, once per input item. "
                   + "Filters by a fixed where clause, a field value and a geometry.")]
 [PipeNodeExamples]
 public sealed class ReadFeaturesNode : IPipeNode<ReadFeaturesParameters>, IPipeParameterOptions, IPipeNodeTitle, IPipeNodeMigration
@@ -149,76 +163,136 @@ public sealed class ReadFeaturesNode : IPipeNode<ReadFeaturesParameters>, IPipeP
         var where = context.RawParameters["where"]?.GetValue<string>() ?? "";
 
         var first = context.GetParameters<ReadFeaturesParameters>(items.Count > 0 ? items[0] : null);
+        var output = new List<PipeItem>();
+
+        if (first.Source == GisSource.File)
+        {
+            // one file per input item, each opened in the temp folder of the node (ADR 0010)
+            using var temp = new GisTempFolder(context.ExecutionId);
+            for (var i = 0; i < items.Count; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var parameters = i == 0 ? first : context.GetParameters<ReadFeaturesParameters>(items[i], i);
+                if (parameters.Output == GisReadOutput.RecordSetOnDemand)
+                {
+                    throw new PipeException("A file can't be read on demand, it is gone when the node ends; choose Output Record set, which reads it now");
+                }
+                var file = await GisFiles.OpenAsync(context, items[i], parameters.Attachment, parameters.Format, temp, cancellationToken);
+                using var dataset = await GisDatasets.OpenAsync(file);
+                var featureClass = await GisFiles.FeatureClassAsync(dataset, parameters.FeatureClass);
+                await ReadAsync(context, featureClass, parameters, where, output, fromFile: true, cancellationToken);
+            }
+            return PipeNodeResult.FromMain(output);
+        }
+
         if (string.IsNullOrEmpty(first.CredentialId))
         {
             throw new PipeException("Select a data source");
         }
         var credential = await context.GetCredentialAsync<GisDatasourceCredential>(first.CredentialId, cancellationToken);
 
-        using var dataset = await GisDatasets.OpenAsync(credential);
-
-        var output = new List<PipeItem>();
-        for (var i = 0; i < Math.Max(items.Count, 1); i++)
+        using (var dataset = await GisDatasets.OpenAsync(credential))
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var parameters = i == 0 ? first : context.GetParameters<ReadFeaturesParameters>(items[i], i);
-            var featureClass = await GisDatasets.FeatureClassAsync(dataset, parameters.FeatureClass);
-            if (parameters.Output is GisReadOutput.RecordSet or GisReadOutput.RecordSetOnDemand)
+            for (var i = 0; i < Math.Max(items.Count, 1); i++)
             {
-                // read on demand by the nodes that take the set (gview-pipe ADR 0049); the filter is checked now
-                var setSrs = Project(CreateFilter(featureClass, parameters, where), featureClass, parameters);
-                var set = GisFeatureSets.QueryItem(context, parameters, where, featureClass, setSrs);
-                output.Add(parameters.Output == GisReadOutput.RecordSet ? await ReadNowAsync(context, set, cancellationToken) : set);
-                continue;
-            }
-
-            var filter = CreateFilter(featureClass, parameters, where);
-            var srs = Project(filter, featureClass, parameters);
-
-            var before = output.Count;
-            var distinct = new HashSet<string>();
-            var count = 0;
-            using (var cursor = await featureClass.GetFeatures(filter))
-            {
-                IFeature? feature;
-                while (cursor is not null && (feature = await cursor.NextFeature()) is not null)
+                cancellationToken.ThrowIfCancellationRequested();
+                var parameters = i == 0 ? first : context.GetParameters<ReadFeaturesParameters>(items[i], i);
+                if (string.IsNullOrWhiteSpace(parameters.FeatureClass))
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    if (parameters.Output == GisReadOutput.Count)
-                    {
-                        count++;
-                        continue;
-                    }
-
-                    var item = GisGeoJson.ToItem(feature, featureClass, srs);
-                    if (parameters.Output == GisReadOutput.DistinctValues)
-                    {
-                        // only the values count: no id, no geometry
-                        if (!distinct.Add(item["properties"]!.ToJsonString()))
-                        {
-                            continue;
-                        }
-                        item["id"] = null;
-                        item["geometry"] = null;
-                    }
-
-                    output.Add(new PipeItem(item));
-                    if (parameters.Limit > 0 && output.Count - before >= parameters.Limit)
-                    {
-                        break;
-                    }
+                    throw new PipeException("Enter the feature class to read");
                 }
+                var featureClass = await GisDatasets.FeatureClassAsync(dataset, parameters.FeatureClass);
+                await ReadAsync(context, featureClass, parameters, where, output, fromFile: false, cancellationToken);
             }
-
-            if (parameters.Output == GisReadOutput.Count)
-            {
-                output.Add(new PipeItem(new JsonObject { ["featureClass"] = featureClass.Name, ["count"] = count }));
-                continue;
-            }
-            context.Logger.LogInformation("{Count} feature(s) read from {FeatureClass}", output.Count - before, featureClass.Name);
         }
 
         return PipeNodeResult.FromMain(output);
+    }
+
+    /// <summary>The output of one input item: features, distinct values, a count or a record set.</summary>
+    static private async Task ReadAsync(IPipeNodeContext context, IFeatureClass featureClass, ReadFeaturesParameters parameters, string where,
+        List<PipeItem> output, bool fromFile, CancellationToken cancellationToken)
+    {
+        if (parameters.Output is GisReadOutput.RecordSet or GisReadOutput.RecordSetOnDemand)
+        {
+            var setFilter = CreateFilter(featureClass, parameters, where);
+            var setSrs = Project(setFilter, featureClass, parameters);
+            if (fromFile)
+            {
+                output.Add(await ReadFileNowAsync(context, featureClass, setFilter, setSrs, cancellationToken));
+                return;
+            }
+            // read on demand by the nodes that take the set (gview-pipe ADR 0049); the filter is checked now
+            var set = GisFeatureSets.QueryItem(context, parameters, where, featureClass, setSrs);
+            output.Add(parameters.Output == GisReadOutput.RecordSet ? await ReadNowAsync(context, set, cancellationToken) : set);
+            return;
+        }
+
+        var filter = CreateFilter(featureClass, parameters, where);
+        var srs = Project(filter, featureClass, parameters);
+
+        var before = output.Count;
+        var distinct = new HashSet<string>();
+        var count = 0;
+        using (var cursor = await featureClass.GetFeatures(filter))
+        {
+            IFeature? feature;
+            while (cursor is not null && (feature = await cursor.NextFeature()) is not null)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (parameters.Output == GisReadOutput.Count)
+                {
+                    count++;
+                    continue;
+                }
+
+                var item = GisGeoJson.ToItem(feature, featureClass, srs);
+                if (parameters.Output == GisReadOutput.DistinctValues)
+                {
+                    // only the values count: no id, no geometry
+                    if (!distinct.Add(item["properties"]!.ToJsonString()))
+                    {
+                        continue;
+                    }
+                    item["id"] = null;
+                    item["geometry"] = null;
+                }
+
+                output.Add(new PipeItem(item));
+                if (parameters.Limit > 0 && output.Count - before >= parameters.Limit)
+                {
+                    break;
+                }
+            }
+        }
+
+        if (parameters.Output == GisReadOutput.Count)
+        {
+            output.Add(new PipeItem(new JsonObject { ["featureClass"] = featureClass.Name, ["count"] = count }));
+            return;
+        }
+        context.Logger.LogInformation("{Count} feature(s) read from {FeatureClass}", output.Count - before, featureClass.Name);
+    }
+
+    /// <summary>Output Record set of a file: its features into a file set of the run now, before the temp folder goes.</summary>
+    static private async Task<PipeItem> ReadFileNowAsync(IPipeNodeContext context, IFeatureClass featureClass, IQueryFilter filter, int? srs,
+        CancellationToken cancellationToken)
+    {
+        await using var writer = await GisFeatureSets.CreateAsync(context, cancellationToken: cancellationToken);
+        using (var cursor = await featureClass.GetFeatures(filter))
+        {
+            IFeature? feature;
+            while (cursor is not null && (feature = await cursor.NextFeature()) is not null)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                writer.Add(GisFeature.FromGView(feature, featureClass, srs));
+            }
+        }
+        context.Logger.LogInformation("{Count:N0} features read from {FeatureClass} into a record set", writer.Count, featureClass.Name);
+        var set = await writer.CompleteAsync(cancellationToken);
+        set.Json["featureClass"] = featureClass.Name;
+        set.Json["srs"] ??= srs;
+        return set;
     }
 
     /// <summary>Output Record set: the features read now into a file set of the run, with the schema and srs of the query.</summary>

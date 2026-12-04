@@ -45,6 +45,9 @@
     <ProjectReference Include="..\gView.DataSources.Fdb.PostgreSql\gView.DataSources.Fdb.PostgreSql.csproj" />
     <ProjectReference Include="..\gView.DataSources.Fdb.SqlServer\gView.DataSources.Fdb.SqlServer.csproj" />
     <ProjectReference Include="..\gView.DataSources.Fdb.SQLite\gView.DataSources.Fdb.SQLite.csproj" />
+    <!-- files as data sources (ADR 0010): GeoJSON and the GML dataset -->
+    <ProjectReference Include="..\gView.DataSources.GeoJson\gView.DataSources.GeoJson.csproj" />
+    <ProjectReference Include="..\gView.Interoperability.OGC\gView.Interoperability.OGC.csproj" />
   </ItemGroup>
 
   <ItemGroup>

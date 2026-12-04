@@ -161,5 +161,28 @@
       { "type": "Feature", "id": 1, "geometry": { "type": "Point", "coordinates": [ -2500, 215000 ] }, "properties": { "value": 3.2 } }
     ],
     "verified": false
+  },
+  {
+    "title": "Write the items into a new GeoPackage",
+    "description": "Target File makes a new file for the items, attached as data to one item; the feature class gets the geometry type of the geometries and one field per property, typed from the first 1,000 items. Send Email or SFTP behind pass it on.",
+    "parameters": {
+      "target": "file",
+      "fileName": "stops.gpkg",
+      "featureClass": "stops"
+    },
+    "input": [
+      { "type": "Feature", "geometry": { "type": "Point", "coordinates": [ 16.37, 48.21 ] }, "properties": { "name": "Main station", "lines": 12 }, "srs": 4326 },
+      { "type": "Feature", "geometry": { "type": "Point", "coordinates": [ 16.40, 48.22 ] }, "properties": { "name": "Harbour", "lines": 3 }, "srs": 4326 }
+    ],
+    "output": [
+      {
+        "featureClass": "stops",
+        "written": 2,
+        "failed": 0,
+        "fileName": "stops.gpkg",
+        "$binary": { "data": { "fileName": "stops.gpkg", "mimeType": "application/geopackage+sqlite3" } }
+      }
+    ],
+    "verified": false
   }
 ]

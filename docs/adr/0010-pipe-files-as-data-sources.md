@@ -32,10 +32,11 @@ The format comes from the extension of the attachment's file name, or from *Form
 | `.fdb` | gView FDB (SQLite) | yes | yes |
 | `.zip` with `.shp` | Shape files (all `.shp` of the archive) | yes | yes, as a ZIP |
 | `.geojson`, `.json` | GeoJSON | yes | no |
-| `.gml`, `.xml` | GML (the present gView dataset) | yes | yes |
+| `.gml`, `.xml` | GML (the present gView dataset) | yes, with its `.xsd` (a ZIP of both) | yes, as a ZIP with `.gml` and `.xsd` |
 
 - A ZIP is unpacked first. With `.shp` files it is a shape folder whose feature classes are the shape files; with exactly one `.gpkg`, `.fdb`, `.geojson` or `.gml` it is that file. A ZIP of anything else fails and names what it found.
-- Writing shape files makes a ZIP with `.shp`, `.shx`, `.dbf` and `.prj` of the feature class, because a shape file is never one file.
+- Writing shape files makes a ZIP with `.shp`, `.shx`, `.dbf` and `.prj` of the feature class, because a shape file is never one file. GML likewise: the gView dataset reads a `.gml` only with its schema `.xsd` next to it, so both go into a ZIP, and a lone `.gml` fails with that hint.
+- The GeoJSON dataset of gView has text fields only (and doesn't count): a Copy from GeoJSON makes text fields. Features taken as items from the JSON itself keep their numbers through Write.
 - KML/KMZ and DXF join the table with their own gView datasets in step 6, and GML gets the rewrite of step 6; the table is the one place to add them.
 
 ### Feature class and schema
@@ -52,7 +53,7 @@ The format comes from the extension of the attachment's file name, or from *Form
 
 ### More datasets for the credential
 
-- The gView Datasource credential gets the types **GeoJSON** (a file path or a URL, read only, always EPSG:4326) and **GML** (a folder of GML files), the two file datasets of gView it doesn't offer yet. **WFS**, **KML** and **DXF** follow in step 6 with their datasets.
+- The gView Datasource credential gets the types **GeoJSON** (a file path or a URL, read only, always EPSG:4326) and **GML** (a GML file with its `.xsd`, or a folder of them; the GML *dataset* plugin, because its database opens folders only), the two file datasets of gView it doesn't offer yet. **WFS**, **KML** and **DXF** follow in step 6 with their datasets.
 
 ## Considered options
 
