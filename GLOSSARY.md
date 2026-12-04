@@ -97,3 +97,33 @@ _Avoid_: Extent filter, clip
 **Shard**:
 A spatial piece of a stored network that is loaded only when a search reaches it.
 _Avoid_: Tile, chunk
+
+## Topology
+
+**Topology issue**:
+A fault between features rather than within one, such as two parcels that overlap or a line that stops short of another; one issue names all features involved.
+_Avoid_: Topology error, violation
+
+**Overlap**:
+An area covered by more than one polygon of the same input.
+
+**Gap**:
+An area enclosed by polygons of the same input but covered by none of them; an open edge to the outside is not a gap.
+_Avoid_: Hole, sliver
+
+**Dangle**:
+A line end that touches no other line and no end point feature.
+_Avoid_: Loose end, open end
+
+**Undershoot**:
+A dangle that stops within the tolerance of another line.
+
+**Overshoot**:
+A line end that runs less than the tolerance past the last line it meets.
+
+**Pseudo node**:
+A point where exactly two line ends meet and nothing else, so the two lines could be one.
+
+**Overlay piece**:
+A piece of the plane covered by one particular set of input polygons, the unit that the overlay of all areas produces.
+_Avoid_: Fragment, face
