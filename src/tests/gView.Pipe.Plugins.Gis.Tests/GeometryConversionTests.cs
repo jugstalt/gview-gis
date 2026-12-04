@@ -82,6 +82,29 @@ public sealed class GeometryConversionTests
     }
 
     [Fact]
+    public async Task The_map_preview_projects_like_Reproject_and_leaves_broken_geometries_null()
+    {
+        var point = Feature("""{"type":"Point","coordinates":[0,340000]}""");
+        var square = Square(0, 340000, 1000);
+        var reprojected = await GeometryAsync(new { operation = "reproject", targetSrs = 4326 }, point, square);
+
+        var preview = new GisGeometryPreview();
+        Assert.True(preview.CanProject(31256));
+        Assert.False(preview.CanProject(999999));
+
+        var projected = preview.ToWgs84(
+            [(JsonObject)point["geometry"]!, (JsonObject)square["geometry"]!, new JsonObject { ["type"] = "Point" }], 31256);
+
+        Assert.Equal(3, projected.Count);
+        Assert.Equal(Xy(reprojected[0])[0], projected[0]!["coordinates"]![0]!.GetValue<double>(), 9);
+        Assert.Equal(Xy(reprojected[0])[1], projected[0]!["coordinates"]![1]!.GetValue<double>(), 9);
+        Assert.Equal(reprojected[1]["geometry"]!.ToJsonString(), projected[1]!.ToJsonString());
+        Assert.Null(projected[2]);
+        // an srs gView doesn't know gives nulls, no error
+        Assert.All(preview.ToWgs84([(JsonObject)point["geometry"]!], 999999), Assert.Null);
+    }
+
+    [Fact]
     public async Task Reproject_needs_a_source_srs_and_never_guesses()
     {
         var point = Feature("""{"type":"Point","coordinates":[16.37,48.21]}""", srs: null);

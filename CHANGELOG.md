@@ -61,6 +61,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   *Tolerance*, `<prefix>snapped`); *Cut* also splits lines at overlay points. Spatial Aggregate: *Node lines* (split
   at crossings and junctions, `part`, *Tolerance* closes undershoots) and *Snap together* (in input order). Geometry:
   *Snap to grid*. On items and record sets; examples and tests.
+- gView.Pipe plugin: projection for the map of the data inspector (gview-pipe ADR 0052). `GisGeometryPreview`
+  implements `IPipeGeometryPreview` with the projections of gView (as Reproject), one transformer per srs; unknown
+  codes and broken geometries give null. Built against gView.Pipe.Abstraction 0.1.2 (`GViewPipeAbstractionVersion`).
 - KML, DXF and a streaming GML with a WFS 2.0 client ([ADR 0012](docs/adr/0012-kml-dxf-and-a-streaming-gml-with-wfs-client.md)).
   New projects `gView.DataSources.Files` (file datasets: scan once, read on demand, where clause through CQL2, new files
   insert only), `gView.DataSources.Gml` (GML 2.1/3.1/3.2 streamed, several types per file, schema optional; written as

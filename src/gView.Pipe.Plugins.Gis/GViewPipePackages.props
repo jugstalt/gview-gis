@@ -8,7 +8,7 @@
   -->
 
   <PropertyGroup>
-    <GViewPipeAbstractionVersion>0.1.1</GViewPipeAbstractionVersion>
+    <GViewPipeAbstractionVersion>0.1.2</GViewPipeAbstractionVersion>
     <GViewPipePackages Condition="'$(GViewPipePackages)' == ''">$(GVIEW_PIPE_PACKAGES)</GViewPipePackages>
     <_GViewPipeRoot Condition="'$(GViewPipePackages)' == ''">$([MSBuild]::GetDirectoryNameOfFileAbove($(MSBuildProjectDirectory), 'gview-pipe\artifacts\packages\gView.Pipe.Abstraction.$(GViewPipeAbstractionVersion).nupkg'))</_GViewPipeRoot>
     <GViewPipePackages Condition="'$(GViewPipePackages)' == '' and '$(_GViewPipeRoot)' != ''">$(_GViewPipeRoot)\gview-pipe\artifacts\packages</GViewPipePackages>
