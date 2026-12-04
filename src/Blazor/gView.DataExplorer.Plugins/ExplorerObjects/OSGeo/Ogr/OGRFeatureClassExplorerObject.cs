@@ -86,7 +86,7 @@ public class OGRFeatureClassExplorerObject : ExplorerObjectCls<IExplorerObject, 
 
     public string Filter
     {
-        get { return "*.e00|*.gml|*.00d|*.adf"; }
+        get { return "*.e00|*.00d|*.adf"; }
     }
 
     async public Task<IExplorerFileObject?> CreateInstance(IExplorerObject parent, string filename)

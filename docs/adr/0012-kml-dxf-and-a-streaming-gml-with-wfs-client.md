@@ -10,9 +10,9 @@ The WFS server rebuild (ADR 0005) brought `GmlGeometryReader` and `GmlGeometryWr
 
 ## Decisions
 
-### Three dataset projects, all plain gView datasets
+### Three dataset projects on a shared base, all plain gView datasets
 
-- **`gView.DataSources.Gml`**: the rewritten GML dataset and the WFS client. **`gView.DataSources.Kml`**: KML and KMZ. **`gView.DataSources.Dxf`**: DXF. Each is a normal gView dataset plugin, so Carto, the DataExplorer and the server get them, not only Pipe.
+- **`gView.DataSources.Files`** holds what the three file formats share: the dataset that scans a file once and reads it on demand, the database that writes new files, the where clause evaluated through CQL2. **`gView.DataSources.Gml`**: the rewritten GML dataset and the WFS client. **`gView.DataSources.Kml`**: KML and KMZ. **`gView.DataSources.Dxf`**: DXF. Each is a normal gView dataset plugin, so Carto, the DataExplorer and the server get them, not only Pipe.
 - The GML dataset and database keep their plugin GUIDs (`DBABE7F1-…`, `93474BC6-…`), so maps that use GML still open. KML, DXF and WFS get new GUIDs.
 - They read and write **2D**: Z values are dropped, as everywhere in Pipe.
 - They **insert only**: a file is created and filled, never updated in place (as Target File of ADR 0010). Update and delete are refused with a message that says so.
@@ -29,7 +29,7 @@ The WFS server rebuild (ADR 0005) brought `GmlGeometryReader` and `GmlGeometryWr
 ### WFS client: 2.0 with paging
 
 - A dataset **WFS** reads feature types of a WFS server through the streaming GML reader. GetCapabilities asks for 2.0.0 first and takes 1.1.0 or 1.0.0 when the server offers no more.
-- **Paging**: with WFS 2.0 and `ImplementsResultPaging` the features come in pages of `count` (the server's `CountDefault`, at most 10,000) with `startIndex`, one page after the other while the cursor reads, so a million features never sit in memory. Without paging there is one request; when the server reports `numberMatched` above `numberReturned`, the reader logs that the result is cut.
+- **Paging**: with WFS 2.0 and `ImplementsResultPaging` the features come in pages of `count` (the server's `CountDefault`, at most 10,000) with `startIndex`, one page after the other while the cursor reads, so a million features never sit in memory. Without paging there is one request; when the server reports `numberMatched` above `numberReturned`, the class sets a warning (`LastWarning`, the `LastErrorMessage` of the dataset and a trace) that the result is cut.
 - **Filters**: the envelope of a query becomes `BBOX`. A where clause is translated into Filter Encoding (FES 2.0, or Filter 1.1 for older servers): comparisons, `AND`, `OR`, `NOT`, `LIKE`, `IS NULL`, `IN`. Anything else fails with the part it couldn't translate. It is never filtered on the client, because that would load the whole feature type to keep a few features.
 - The srs is requested in the notation `urn:ogc:def:crs:EPSG::<code>`, and the axis order follows ADR 0005.
 - **Authentication**: none, Basic, or a header (e.g. an API key), in the connection string. A password may be a secret reference of gview-pipe (ADR 0033); Pipe resolves it before it opens the dataset.

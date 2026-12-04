@@ -62,12 +62,16 @@ public sealed class ReadFeaturesParameters
     public string? CredentialId { get; set; }
 
     [PipeParameter(Label = "Attachment", Order = 1, Expressions = false, ShowWhen = nameof(Source), ShowWhenValues = ["file"],
-        Description = "Attachment of the input item that holds the file, e.g. data; .gpkg, .fdb, .zip with shape files, .geojson or .gml")]
+        Description = "Attachment of the input item that holds the file, e.g. data; .gpkg, .fdb, .zip with shape files, .geojson, .gml, .kml/.kmz or .dxf")]
     public string Attachment { get; set; } = GisFiles.DefaultAttachment;
 
     [PipeParameter(Label = "Format", Order = 1, Expressions = false, Advanced = true, ShowWhen = nameof(Source), ShowWhenValues = ["file"],
         Description = "Format of the file when its name doesn't tell, e.g. GeoPackage for a file named export.bin; Auto goes by the extension")]
     public GisFileFormat Format { get; set; } = GisFileFormat.Auto;
+
+    [PipeParameter(Label = "File SRS", Order = 1, Expressions = false, Advanced = true, ShowWhen = nameof(Source), ShowWhenValues = ["file"],
+        Description = "EPSG code of a file that has none, e.g. 31256 for a DXF or a GML without srsName; 0 means as the file says")]
+    public int FileSrs { get; set; }
 
     [PipeOptions(Refreshable = true, AllowCustomValue = true), PipeParameter(Label = "Feature class", Order = 2, Expressions = false,
         Description = "Feature class (table) to read, one of the data source; for a file with one feature class it may stay empty")]
@@ -128,7 +132,7 @@ public sealed class ReadFeaturesParameters
 [PipeNode("c3a5e7f1-2b4d-4c6e-8a0f-1d3b5c7e9f21", "Read Features",
     Category = "GIS", Version = 2,
     Description = "Reads features of a gView data source (PostGIS, SDE, shape files, …) or of a file attached to the item "
-                  + "(GeoPackage, zipped shape files, GeoJSON, GML) as GeoJSON items, once per input item. "
+                  + "(GeoPackage, zipped shape files, GeoJSON, GML, KML/KMZ, DXF) as GeoJSON items, once per input item. "
                   + "Filters by a fixed where clause, a field value and a geometry.")]
 [PipeNodeExamples]
 public sealed class ReadFeaturesNode : IPipeNode<ReadFeaturesParameters>, IPipeParameterOptions, IPipeNodeTitle, IPipeNodeMigration
@@ -177,7 +181,8 @@ public sealed class ReadFeaturesNode : IPipeNode<ReadFeaturesParameters>, IPipeP
                 {
                     throw new PipeException("A file can't be read on demand, it is gone when the node ends; choose Output Record set, which reads it now");
                 }
-                var file = await GisFiles.OpenAsync(context, items[i], parameters.Attachment, parameters.Format, temp, cancellationToken);
+                var file = await GisFiles.OpenAsync(context, items[i], parameters.Attachment, parameters.Format, temp, cancellationToken,
+                    parameters.FileSrs > 0 ? parameters.FileSrs : null);
                 using var dataset = await GisDatasets.OpenAsync(file);
                 var featureClass = await GisFiles.FeatureClassAsync(dataset, parameters.FeatureClass);
                 await ReadAsync(context, featureClass, parameters, where, output, fromFile: true, cancellationToken);

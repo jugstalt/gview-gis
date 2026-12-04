@@ -17,6 +17,7 @@
     <ProjectReference Include="..\gView.Framework.Web\gView.Framework.Web.csproj" />
     <ProjectReference Include="..\gView.Framework.AXL\gView.Framework.AXL.csproj" />
     <ProjectReference Include="..\gView.Interoperability.Extensions\gView.Interoperability.Extensions.csproj" />
+    <ProjectReference Include="..\gView.DataSources.Gml\gView.DataSources.Gml.csproj" />
   </ItemGroup>
 
   <ItemGroup>

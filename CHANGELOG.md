@@ -61,6 +61,18 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   *Tolerance*, `<prefix>snapped`); *Cut* also splits lines at overlay points. Spatial Aggregate: *Node lines* (split
   at crossings and junctions, `part`, *Tolerance* closes undershoots) and *Snap together* (in input order). Geometry:
   *Snap to grid*. On items and record sets; examples and tests.
+- KML, DXF and a streaming GML with a WFS 2.0 client ([ADR 0012](docs/adr/0012-kml-dxf-and-a-streaming-gml-with-wfs-client.md)).
+  New projects `gView.DataSources.Files` (file datasets: scan once, read on demand, where clause through CQL2, new files
+  insert only), `gView.DataSources.Gml` (GML 2.1/3.1/3.2 streamed, several types per file, schema optional; written as
+  GML 3.2 with its schema; the WFS client: 2.0 first, then 1.1/1.0, paging with count/startIndex, BBOX and where
+  clause as FES filter, Basic auth or a header), `gView.DataSources.Kml` (KML/KMZ as `points`, `lines`, `polygons`
+  with name, description, folder and extended data; written as KML 2.2 with a schema) and `gView.DataSources.Dxf`
+  (ASCII DXF from R12: points, lines, polygons, texts and inserts with layer, color, linetype and handle, arcs and
+  bulges densified; written as R2000). The GML dataset and database keep their plugin GUIDs; the WMS dataset (types
+  WFS and WMS_WFS) uses the new client; the old GML dataset and WFS client are removed. DataExplorer: GML, KML/KMZ and
+  DXF files with their feature classes, instead of the OGR objects for KML and DXF. gView.Pipe plugin: credential types
+  WFS, KML and DXF, file formats KML/KMZ and DXF for Read, Write and Copy, GML without its schema, *File SRS*
+  (Advanced) for files without one; tests in `gView.DataSources.Files.Tests`.
 - gView.Pipe plugin, Geometry node: *Split parts* (one item per part of a multipart geometry, with its holes and the
   properties; *Min area* drops slivers, *Property* numbers the parts) and *Remove holes* (fills holes smaller than
   *Min area*), for items and feature sets, e.g. the single forests of a dissolve for rendering at every scale; tests.

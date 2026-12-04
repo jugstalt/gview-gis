@@ -38,12 +38,16 @@ public sealed class CopyFeatureClassParameters
     public string? SourceCredentialId { get; set; }
 
     [PipeParameter(Label = "Source attachment", Order = 1, Expressions = false, ShowWhen = nameof(Source), ShowWhenValues = ["file"],
-        Description = "Attachment of the input item that holds the file, e.g. data; .gpkg, .fdb, .zip with shape files, .geojson or .gml")]
+        Description = "Attachment of the input item that holds the file, e.g. data; .gpkg, .fdb, .zip with shape files, .geojson, .gml, .kml/.kmz or .dxf")]
     public string SourceAttachment { get; set; } = GisFiles.DefaultAttachment;
 
     [PipeParameter(Label = "Source format", Order = 1, Expressions = false, Advanced = true, ShowWhen = nameof(Source), ShowWhenValues = ["file"],
         Description = "Format of the source file when its name doesn't tell, e.g. GeoPackage; Auto goes by the extension")]
     public GisFileFormat SourceFormat { get; set; } = GisFileFormat.Auto;
+
+    [PipeParameter(Label = "Source file SRS", Order = 1, Expressions = false, Advanced = true, ShowWhen = nameof(Source), ShowWhenValues = ["file"],
+        Description = "EPSG code of a source file that has none, e.g. 31256 for a DXF; 0 means as the file says")]
+    public int SourceFileSrs { get; set; }
 
     [PipeOptions(Refreshable = true, AllowCustomValue = true), PipeParameter(Label = "Source feature class", Order = 2, Expressions = false,
         Description = "Feature class to copy, one of the source data source; for a file with one feature class it may stay empty")]
@@ -197,7 +201,8 @@ public sealed class CopyFeatureClassNode : IPipeNode<CopyFeatureClassParameters>
         using var temp = parameters.Source == GisSource.File || parameters.Target == GisTarget.File ? new GisTempFolder(context.ExecutionId) : null;
 
         var sourceCredential = parameters.Source == GisSource.File
-            ? await GisFiles.OpenAsync(context, item!, parameters.SourceAttachment, parameters.SourceFormat, temp!, cancellationToken)
+            ? await GisFiles.OpenAsync(context, item!, parameters.SourceAttachment, parameters.SourceFormat, temp!, cancellationToken,
+                parameters.SourceFileSrs > 0 ? parameters.SourceFileSrs : null)
             : await context.GetCredentialAsync<GisDatasourceCredential>(parameters.SourceCredentialId!, cancellationToken);
         var targetFormat = parameters.Target == GisTarget.File ? GisFiles.TargetFormat(parameters.TargetFormat, parameters.TargetFileName) : GisFileFormat.Auto;
 

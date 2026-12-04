@@ -67,6 +67,8 @@ public sealed class FileSourceTests : IDisposable
     [InlineData("stops.fdb", "stops.fdb")]
     [InlineData("stops.zip", "stops.zip")]
     [InlineData("stops.gml", "stops.zip")]
+    [InlineData("stops.kml", "stops.kml")]
+    [InlineData("stops.kmz", "stops.kmz")]
     public async Task A_written_file_is_attached_and_reads_back(string fileName, string attached)
     {
         var file = await WriteFileAsync(new { target = "file", fileName, featureClass = "stops" }, Stops());
@@ -236,11 +238,49 @@ public sealed class FileSourceTests : IDisposable
     }
 
     [Fact]
-    public async Task A_gml_file_without_its_schema_is_explained()
+    public async Task A_gml_file_without_its_schema_takes_the_types_from_the_values()
     {
-        var error = await Assert.ThrowsAsync<PipeException>(async () => await ReadFileAsync(await AttachAsync("parcels.gml", Encoding.UTF8.GetBytes("<x/>"))));
+        var gml = """
+            <wfs:FeatureCollection xmlns:wfs="http://www.opengis.net/wfs/2.0" xmlns:gml="http://www.opengis.net/gml/3.2" xmlns:app="http://example.com/app">
+              <wfs:member><app:parcels gml:id="p1"><app:nr>17</app:nr><app:code>007</app:code>
+                <app:geom><gml:Point gml:id="g1"><gml:pos>10 20</gml:pos></gml:Point></app:geom></app:parcels></wfs:member>
+            </wfs:FeatureCollection>
+            """;
 
-        Assert.Contains("parcels.xsd", error.Message);
+        var features = await ReadFileAsync(await AttachAsync("parcels.gml", Encoding.UTF8.GetBytes(gml)), new { source = "file", fileSrs = 31256 });
+
+        var parcel = Assert.Single(features);
+        Assert.Equal(17, parcel.Json["properties"]!["nr"]!.GetValue<long>());
+        Assert.Equal("007", parcel.Json["properties"]!["code"]!.GetValue<string>());
+        Assert.Equal(31256, parcel.Json["srs"]!.GetValue<int>());   // no srsName: File SRS
+        Assert.Equal(10, parcel.Json["geometry"]!["coordinates"]![0]!.GetValue<double>());
+    }
+
+    [Fact]
+    public async Task A_dxf_is_written_with_its_layers_and_read_with_the_file_srs()
+    {
+        var items = Stops();
+        items[0].Json["properties"]!["layer"] = "Stations";
+        var file = await WriteFileAsync(new { target = "file", fileName = "stops.dxf" }, items);
+        Assert.Equal("stops.dxf", file.Binary["data"].FileName);
+        Assert.Equal("image/vnd.dxf", file.Binary["data"].MimeType);
+
+        var features = await ReadFileAsync(file, new { source = "file", featureClass = "points", fileSrs = 4326, orderBy = "" });
+
+        Assert.Equal(3, features.Count);
+        Assert.Equal(["Stations", "stops", "stops"], features.Select(f => f.Json["properties"]!["layer"]!.GetValue<string>()).Order());
+        Assert.All(features, f => Assert.Equal(4326, f.Json["srs"]!.GetValue<int>()));
+    }
+
+    [Fact]
+    public async Task A_dxf_without_file_srs_has_no_srs()
+    {
+        var file = await WriteFileAsync(new { target = "file", fileName = "stops.dxf" }, Stops());
+
+        var features = await ReadFileAsync(file, new { source = "file", featureClass = "points", orderBy = "" });
+
+        Assert.Equal(3, features.Count);
+        Assert.All(features, f => Assert.Null(f.Json["srs"]));
     }
 
     [Fact]
@@ -403,7 +443,12 @@ public sealed class FileSourceTests : IDisposable
         Assert.Equal(GisFileFormat.Shape, GisFiles.FormatOf("a.zip"));
         Assert.Equal(GisFileFormat.GeoJson, GisFiles.FormatOf("a.json"));
         Assert.Equal(GisFileFormat.Gml, GisFiles.FormatOf("a.xml"));
+        Assert.Equal(GisFileFormat.Kml, GisFiles.FormatOf("a.KMZ"));
+        Assert.Equal(GisFileFormat.Dxf, GisFiles.FormatOf("a.dxf"));
         Assert.Equal(GisFileFormat.Auto, GisFiles.FormatOf("a.csv"));
+        Assert.Equal("a.kmz", GisFiles.TargetFileName("a.kmz", "x", GisFileFormat.Kml));
+        Assert.Equal("a.kml", GisFiles.TargetFileName("a.gpkg", "x", GisFileFormat.Kml));
+        Assert.Equal("x.dxf", GisFiles.TargetFileName("", "x", GisFileFormat.Dxf));
         Assert.Equal("lines.zip", GisFiles.TargetFileName("lines.shp", "x", GisFileFormat.Shape));
         Assert.Equal("x.gpkg", GisFiles.TargetFileName("", "x", GisFileFormat.GeoPackage));
         Assert.Equal("evil.gpkg", GisFiles.TargetFileName("../../evil.gpkg", "x", GisFileFormat.GeoPackage));

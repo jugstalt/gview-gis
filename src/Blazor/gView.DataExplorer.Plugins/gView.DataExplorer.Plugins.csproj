@@ -18,6 +18,9 @@
     <ProjectReference Include="..\..\gView.DataSources.Fdb.SqlServer\gView.DataSources.Fdb.SqlServer.csproj" />
     <ProjectReference Include="..\..\gView.DataSources.GeoJson\gView.DataSources.GeoJson.csproj" />
     <ProjectReference Include="..\..\gView.DataSources.GeoPackage\gView.DataSources.GeoPackage.csproj" />
+    <ProjectReference Include="..\..\gView.DataSources.Gml\gView.DataSources.Gml.csproj" />
+    <ProjectReference Include="..\..\gView.DataSources.Kml\gView.DataSources.Kml.csproj" />
+    <ProjectReference Include="..\..\gView.DataSources.Dxf\gView.DataSources.Dxf.csproj" />
     <ProjectReference Include="..\..\gView.DataSources.MSSqlSpatial\gView.DataSources.MSSqlSpatial.csproj" />
     <ProjectReference Include="..\..\gView.DataSources.OSGeo\gView.DataSources.OSGeo.csproj" />
     <ProjectReference Include="..\..\gView.DataSources.RasterNet\gView.DataSources.RasterNet.csproj" />

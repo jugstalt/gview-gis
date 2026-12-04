@@ -141,7 +141,7 @@ public sealed class WriteFeaturesParameters
     Category = "GIS",
     Description = "Writes GeoJSON items as features into a gView data source (PostGIS, SDE, shape files, …): "
                   + "insert, update, upsert or delete by a key field, or fixed values for all features of a where clause. Geometries are projected into the coordinate system of the feature class. "
-                  + "Or into a new file (GeoPackage, zipped shape files, gView FDB, GML) attached to the output item.")]
+                  + "Or into a new file (GeoPackage, zipped shape files, gView FDB, GML, KML/KMZ, DXF) attached to the output item.")]
 [PipeNodeExamples]
 public sealed class WriteFeaturesNode : IPipeNode<WriteFeaturesParameters>, IPipeParameterOptions, IPipeDynamicPorts, IPipeNodeTitle
 {
@@ -290,7 +290,7 @@ public sealed class WriteFeaturesNode : IPipeNode<WriteFeaturesParameters>, IPip
             : PipeNodeResult.FromMain(written), result.Written.Count, result.Errors.Count);
     }
 
-    /// <summary>File databases (GML) keep what was inserted until they are flushed; the others do nothing.</summary>
+    /// <summary>File databases (GML, KML, DXF) keep what was inserted until they are flushed; the others do nothing.</summary>
     static internal void Flush(IFeatureUpdater updater, IFeatureClass featureClass)
     {
         if (updater is IFileFeatureDatabase file && !file.Flush(featureClass))

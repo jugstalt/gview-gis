@@ -36,12 +36,21 @@ public enum GisDatasourceType
     [PipeEnumValue("A GeoJSON file or URL, e.g. D:\\data\\stops.geojson or https://example.com/stops.geojson; read only, always EPSG:4326", Label = "GeoJSON")]
     GeoJson,
 
-    [PipeEnumValue("A GML file with its schema (.xsd) next to it, e.g. D:\\data\\parcels.gml, or a folder of them, whose files are the feature classes", Label = "GML")]
-    Gml
+    [PipeEnumValue("A GML file (2.1 to 3.2), e.g. D:\\data\\parcels.gml, or a folder of them; a schema (.xsd) next to it gives the field types, else the values do", Label = "GML")]
+    Gml,
+
+    [PipeEnumValue("A WFS 2.0, 1.1 or 1.0, e.g. https://example.com/wfs or url=https://example.com/wfs;user=pipe;password=…; read only", Label = "WFS")]
+    Wfs,
+
+    [PipeEnumValue("A KML or KMZ file, e.g. D:\\data\\stops.kmz, or a folder of them; feature classes points, lines and polygons, always EPSG:4326", Label = "KML")]
+    Kml,
+
+    [PipeEnumValue("A DXF drawing (ASCII), e.g. path=D:\\data\\plan.dxf;srs=31256, or a folder of them; a DXF has no srs, srs= gives it", Label = "DXF")]
+    Dxf
 }
 
 [PipeCredentialType(TypeId, "gView Datasource",
-    Description = "A data source of gView GIS (PostGIS, SDE, shape files, GeoPackage, GeoJSON, GML, …) for Read Features and Write Features")]
+    Description = "A data source of gView GIS (PostGIS, SDE, shape files, GeoPackage, GeoJSON, GML, WFS, KML, DXF, …) for Read Features and Write Features")]
 public sealed class GisDatasourceCredential
 {
     public const string TypeId = "4f3b8e52-9c1d-4a7e-b6f0-2d5a9e8c1b37";
@@ -73,7 +82,11 @@ public sealed class GisDatasourceCredential
         [GisDatasourceType.FdbSqlite] = new("36DEB6AC-EA0C-4B37-91F1-B2E397351555"),
         [GisDatasourceType.GeoJson] = new("CD6E9CE5-6D67-49C4-8638-393503903011"),
         // the GML dataset, not its database: only the dataset opens a single file
-        [GisDatasourceType.Gml] = new("DBABE7F1-FE46-4731-AB2B-8A324C60554E")
+        [GisDatasourceType.Gml] = new("DBABE7F1-FE46-4731-AB2B-8A324C60554E"),
+        // the WFS client, KML and DXF datasets of ADR 0012 (gView GIS)
+        [GisDatasourceType.Wfs] = new("5E8A3C9D-7B21-4F64-9D3A-1C2B8E6F4A57"),
+        [GisDatasourceType.Kml] = new("A3F1C6E2-5B7D-4E19-8C2A-7D4B9E1F3A60"),
+        [GisDatasourceType.Dxf] = new("C29D7A41-8E3B-4D52-B6F0-9A1E5C3D7B82")
     };
 
     /// <summary>

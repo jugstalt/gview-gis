@@ -40,7 +40,17 @@ public static class GmlGeometryReader
                     return polyline;
                 }
 
+            case "Curve":
+            case "CompositeCurve":
+            case "OrientableCurve":
+                {
+                    var polyline = new Polyline();
+                    polyline.AddPath(new Path(ReadCurvePoints(element, swapAxes)));
+                    return polyline;
+                }
+
             case "LinearRing":
+            case "Ring":
             case "Polygon":
                 {
                     var polygon = new Polygon();
@@ -135,6 +145,11 @@ public static class GmlGeometryReader
             polygon.AddRing(new Ring(ReadPoints(element, swapAxes)));
             return;
         }
+        if (element.LocalName == "Ring")
+        {
+            polygon.AddRing(new Ring(ReadCurvePoints(element, swapAxes)));
+            return;
+        }
         if (element.LocalName == "Surface")
         {
             foreach (var patch in Descendants(element, "PolygonPatch"))
@@ -158,9 +173,9 @@ public static class GmlGeometryReader
                 continue;
             }
 
-            var ring = Child(boundary, "LinearRing")
+            var ring = Child(boundary, "LinearRing") ?? Child(boundary, "Ring")
                 ?? throw new FormatException($"gml:{boundary.LocalName} without gml:LinearRing");
-            var points = ReadPoints(ring, swapAxes);
+            var points = ring.LocalName == "Ring" ? ReadCurvePoints(ring, swapAxes) : ReadPoints(ring, swapAxes);
             polygon.AddRing(outer ? new Ring(points) : new Hole(points));
         }
     }
@@ -221,6 +236,60 @@ public static class GmlGeometryReader
             }
         }
 
+        return points;
+    }
+
+    /// <summary>
+    /// The points of a gml:Curve (LineStringSegment and LineString segments), gml:CompositeCurve, gml:OrientableCurve
+    /// (orientation "-" reverses) or gml:Ring, joined where the parts meet. Arcs and other curved segments are refused.
+    /// </summary>
+    private static List<IPoint> ReadCurvePoints(XmlElement element, bool swapAxes)
+    {
+        switch (element.LocalName)
+        {
+            case "LineString":
+            case "LineStringSegment":
+            case "LinearRing":
+                return ReadPoints(element, swapAxes);
+
+            case "Curve":
+                {
+                    var segments = Child(element, "segments") ?? throw new FormatException("gml:Curve without gml:segments");
+                    return Join(segments.ChildNodes.OfType<XmlElement>().Select(segment => segment.LocalName is "LineStringSegment" or "LineString"
+                        ? ReadPoints(segment, swapAxes)
+                        : throw new FormatException($"Unsupported GML curve segment {segment.LocalName}")));
+                }
+
+            case "OrientableCurve":
+                {
+                    var baseCurve = Child(element, "baseCurve")?.ChildNodes.OfType<XmlElement>().FirstOrDefault()
+                                    ?? throw new FormatException("gml:OrientableCurve without gml:baseCurve");
+                    var points = ReadCurvePoints(baseCurve, swapAxes);
+                    if (element.GetAttribute("orientation") == "-")
+                    {
+                        points.Reverse();
+                    }
+                    return points;
+                }
+
+            case "CompositeCurve":
+            case "Ring":
+                return Join(Members(element, "curveMember").Select(member => ReadCurvePoints(member, swapAxes)));
+
+            default:
+                throw new FormatException($"Unsupported GML curve {element.LocalName}");
+        }
+    }
+
+    // the parts of a curve, without the point where one ends and the next begins twice
+    private static List<IPoint> Join(IEnumerable<List<IPoint>> parts)
+    {
+        var points = new List<IPoint>();
+        foreach (var part in parts)
+        {
+            var skipFirst = points.Count > 0 && part.Count > 0 && points[^1].X == part[0].X && points[^1].Y == part[0].Y;
+            points.AddRange(skipFirst ? part.Skip(1) : part);
+        }
         return points;
     }
 

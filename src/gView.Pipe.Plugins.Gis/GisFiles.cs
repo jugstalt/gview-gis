@@ -26,7 +26,7 @@ public enum GisTarget
 
 public enum GisFileFormat
 {
-    [PipeEnumValue("From the extension of the file name: .gpkg, .fdb, .zip with shape files, .geojson/.json, .gml/.xml")]
+    [PipeEnumValue("From the extension of the file name: .gpkg, .fdb, .zip with shape files, .geojson/.json, .gml/.xml, .kml/.kmz, .dxf")]
     Auto,
 
     [PipeEnumValue("A GeoPackage, e.g. parcels.gpkg", Label = "GeoPackage")]
@@ -41,8 +41,14 @@ public enum GisFileFormat
     [PipeEnumValue("A GeoJSON file in EPSG:4326, e.g. stops.geojson; read only", Label = "GeoJSON")]
     GeoJson,
 
-    [PipeEnumValue("A GML file, e.g. parcels.gml", Label = "GML")]
-    Gml
+    [PipeEnumValue("A GML file, e.g. parcels.gml; written as GML 3.2 with its schema in a ZIP", Label = "GML")]
+    Gml,
+
+    [PipeEnumValue("A KML or KMZ file in EPSG:4326, e.g. stops.kmz; written as KMZ when the file name ends in .kmz", Label = "KML")]
+    Kml,
+
+    [PipeEnumValue("A DXF drawing, e.g. plan.dxf; it has no srs, so set File srs to read it; written as DXF R2000", Label = "DXF")]
+    Dxf
 }
 
 /// <summary>
@@ -60,8 +66,9 @@ static internal class GisFiles
     static public string AttachmentName(string? attachment) => string.IsNullOrWhiteSpace(attachment) ? DefaultAttachment : attachment.Trim();
 
     /// <summary>The file attached to <paramref name="item"/>, written into the temp folder and opened as a data source.</summary>
+    /// <param name="fileSrs">The EPSG code of a file without one, e.g. a DXF; null: as the file says</param>
     static public async Task<GisDatasourceCredential> OpenAsync(IPipeNodeContext context, PipeItem item, string? attachment, GisFileFormat format,
-        GisTempFolder temp, CancellationToken cancellationToken)
+        GisTempFolder temp, CancellationToken cancellationToken, int? fileSrs = null)
     {
         var name = AttachmentName(attachment);
         if (!item.Binary.TryGetValue(name, out var reference))
@@ -77,18 +84,21 @@ static internal class GisFiles
         {
             await source.CopyToAsync(file, cancellationToken);
         }
-        return await LocateAsync(path, format);
+        return await LocateAsync(path, format, fileSrs);
     }
 
     /// <summary>A credential for a file on disk: a ZIP is unpacked next to it first.</summary>
-    static internal async Task<GisDatasourceCredential> LocateAsync(string path, GisFileFormat format)
+    static internal async Task<GisDatasourceCredential> LocateAsync(string path, GisFileFormat format, int? fileSrs = null)
     {
         if (Path.GetExtension(path).Equals(".zip", StringComparison.OrdinalIgnoreCase))
         {
             var unpacked = Path.Combine(Path.GetDirectoryName(path)!, "unzipped");
             Unzip(path, unpacked);
-            return await LocateAsync(FindInArchive(unpacked, format, Path.GetFileName(path)), format);
+            return await LocateAsync(FindInArchive(unpacked, format, Path.GetFileName(path)), format, fileSrs);
         }
+
+        // GML and DXF take the srs of files without one (ADR 0012)
+        string FileConnection() => fileSrs is { } srs ? $"path={path};srs={srs}" : path;
 
         var resolved = format == GisFileFormat.Auto ? FormatOf(path) : format;
         return resolved switch
@@ -101,10 +111,11 @@ static internal class GisFiles
                 ConnectionString = Directory.Exists(path) ? path : Path.GetDirectoryName(path)!
             },
             GisFileFormat.GeoJson => new GisDatasourceCredential { Type = GisDatasourceType.GeoJson, ConnectionString = path },
-            GisFileFormat.Gml => File.Exists(Path.ChangeExtension(path, ".xsd"))
-                ? new GisDatasourceCredential { Type = GisDatasourceType.Gml, ConnectionString = path }
-                : throw new PipeException($"gView reads a GML file with its schema: '{Path.GetFileName(path)}' needs '{Path.GetFileNameWithoutExtension(path)}.xsd' next to it; attach a ZIP with both"),
-            _ => throw new PipeException($"'{Path.GetFileName(path)}' has no format gView reads; set Format, or use .gpkg, .fdb, .zip with shape files, .geojson or .gml")
+            // a schema next to it gives the field types, else the values do
+            GisFileFormat.Gml => new GisDatasourceCredential { Type = GisDatasourceType.Gml, ConnectionString = FileConnection() },
+            GisFileFormat.Kml => new GisDatasourceCredential { Type = GisDatasourceType.Kml, ConnectionString = path },
+            GisFileFormat.Dxf => new GisDatasourceCredential { Type = GisDatasourceType.Dxf, ConnectionString = FileConnection() },
+            _ => throw new PipeException($"'{Path.GetFileName(path)}' has no format gView reads; set Format, or use .gpkg, .fdb, .zip with shape files, .geojson, .gml, .kml, .kmz or .dxf")
         };
     }
 
@@ -116,6 +127,8 @@ static internal class GisFiles
         ".zip" => GisFileFormat.Shape,
         ".geojson" or ".json" => GisFileFormat.GeoJson,
         ".gml" or ".xml" => GisFileFormat.Gml,
+        ".kml" or ".kmz" => GisFileFormat.Kml,
+        ".dxf" => GisFileFormat.Dxf,
         _ => GisFileFormat.Auto
     };
 
@@ -144,7 +157,7 @@ static internal class GisFiles
         return known.Count switch
         {
             1 => known[0],
-            0 => throw new PipeException($"'{archive}' holds no shape files and no .gpkg, .fdb, .geojson or .gml; it has "
+            0 => throw new PipeException($"'{archive}' holds no shape files and no .gpkg, .fdb, .geojson, .gml, .kml, .kmz or .dxf; it has "
                                          + (files.Count == 0 ? "nothing" : string.Join(", ", files.Take(10).Select(Path.GetFileName)))),
             _ => throw new PipeException($"'{archive}' holds {known.Count} files to read ({string.Join(", ", known.Take(10).Select(Path.GetFileName))}); one per archive")
         };
@@ -240,14 +253,16 @@ static internal class GisFiles
     /// <summary>The file name of a new file: the one given, with the extension of its format, or the feature class with it.</summary>
     static public string TargetFileName(string? fileName, string featureClass, GisFileFormat format)
     {
+        var name = SafeFileName(string.IsNullOrWhiteSpace(fileName) ? featureClass : fileName.Trim(), "features");
         var extension = format switch
         {
             GisFileFormat.Fdb => ".fdb",
             // shape files and GML with its schema are several files
             GisFileFormat.Shape or GisFileFormat.Gml => ".zip",
+            GisFileFormat.Kml => Path.GetExtension(name).Equals(".kmz", StringComparison.OrdinalIgnoreCase) ? ".kmz" : ".kml",
+            GisFileFormat.Dxf => ".dxf",
             _ => ".gpkg"
         };
-        var name = SafeFileName(string.IsNullOrWhiteSpace(fileName) ? featureClass : fileName.Trim(), "features");
         return Path.GetExtension(name).Equals(extension, StringComparison.OrdinalIgnoreCase) ? name : Path.GetFileNameWithoutExtension(name) + extension;
     }
 
@@ -295,10 +310,19 @@ static internal class GisFiles
                 return new NewFile(format, shapes, fileName, new GisDatasourceCredential { Type = GisDatasourceType.ShapeFiles, ConnectionString = shapes, AllowSchemaChanges = true });
             }
             case GisFileFormat.Gml:
+            case GisFileFormat.Kml:
+            case GisFileFormat.Dxf:
             {
-                var gml = Path.Combine(folder, "gml");
-                Directory.CreateDirectory(gml);
-                return new NewFile(format, gml, fileName, new GisDatasourceCredential { Type = GisDatasourceType.Gml, ConnectionString = gml, AllowSchemaChanges = true });
+                // the dataset writes its files into a folder; KML and DXF are one file, GML two (with its schema)
+                var files = Path.Combine(folder, format.ToString().ToLowerInvariant());
+                Directory.CreateDirectory(files);
+                var type = format switch
+                {
+                    GisFileFormat.Kml => GisDatasourceType.Kml,
+                    GisFileFormat.Dxf => GisDatasourceType.Dxf,
+                    _ => GisDatasourceType.Gml
+                };
+                return new NewFile(format, files, fileName, new GisDatasourceCredential { Type = type, ConnectionString = files, AllowSchemaChanges = true });
             }
             default:
                 throw new PipeException($"gView doesn't write {format} files");
@@ -308,11 +332,32 @@ static internal class GisFiles
     /// <summary>A new data source in the temp folder; <see cref="AttachAsync"/> stores it once its dataset is closed.</summary>
     public sealed record NewFile(GisFileFormat Format, string Path, string FileName, GisDatasourceCredential Credential)
     {
-        /// <summary>The file into the binary store of the run: a folder (shape files, GML with its schema) as a ZIP.</summary>
+        /// <summary>
+        /// The file into the binary store of the run: a folder (shape files, GML with its schema) as a ZIP, the one file
+        /// of KML and DXF as it is, a KMZ as ZIP with the KML as <c>doc.kml</c>.
+        /// </summary>
         public async Task<PipeBinaryRef> AttachAsync(IPipeNodeContext context, CancellationToken cancellationToken)
         {
             var file = Path;
-            if (Directory.Exists(Path))
+            if (Format is GisFileFormat.Kml or GisFileFormat.Dxf && Directory.Exists(Path))
+            {
+                var written = Directory.GetFiles(Path, Format == GisFileFormat.Kml ? "*.kml" : "*.dxf");
+                if (written.Length != 1)
+                {
+                    throw new PipeException($"The new {Format} file wasn't written ({written.Length} files)");
+                }
+                file = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Path)!, FileName);
+                if (System.IO.Path.GetExtension(FileName).Equals(".kmz", StringComparison.OrdinalIgnoreCase))
+                {
+                    using var archive = ZipFile.Open(file, ZipArchiveMode.Create);
+                    archive.CreateEntryFromFile(written[0], "doc.kml", CompressionLevel.Optimal);
+                }
+                else
+                {
+                    File.Move(written[0], file);
+                }
+            }
+            else if (Directory.Exists(Path))
             {
                 file = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Path)!, FileName);
                 ZipFile.CreateFromDirectory(Path, file, CompressionLevel.Optimal, includeBaseDirectory: false);
@@ -329,6 +374,9 @@ static internal class GisFiles
         ".fdb" => "application/x-sqlite3",
         ".zip" => "application/zip",
         ".gml" => "application/gml+xml",
+        ".kml" => "application/vnd.google-earth.kml+xml",
+        ".kmz" => "application/vnd.google-earth.kmz",
+        ".dxf" => "image/vnd.dxf",
         _ => "application/octet-stream"
     };
 
