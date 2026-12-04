@@ -124,6 +124,21 @@ A line end that runs less than the tolerance past the last line it meets.
 **Pseudo node**:
 A point where exactly two line ends meet and nothing else, so the two lines could be one.
 
+**Height profile**:
+The raster values sampled along a line, with their distance from its start, and what follows from them (lowest and highest point, ascent, descent).
+_Avoid_: Cross-section, drape
+
+**Zonal statistics**:
+Figures over the raster cells whose centres lie inside a polygon, such as their mean or the share of each class.
+
+**No data**:
+A raster cell without a value; it never counts as a number.
+_Avoid_: Null value, ignore value
+
+**Tile folder**:
+A folder of raster files that share srs and cell size and together cover an area, read as one raster.
+_Avoid_: Mosaic, catalog
+
 **Overlay piece**:
 A piece of the plane covered by one particular set of input polygons, the unit that the overlay of all areas produces.
 _Avoid_: Fragment, face
