@@ -25,7 +25,7 @@ public sealed class CoverageProbe(ITestOutputHelper output)
         }
         var half = double.TryParse(Environment.GetEnvironmentVariable("GVIEW_PIPE_PROBE_HALF"), out var h) ? h : 400;
 
-        new GisPluginStartup().ConfigureServices(null!);
+        new GisPluginStartup().ConfigureServices(new Microsoft.Extensions.DependencyInjection.ServiceCollection());
         using var fdb = new gView.DataSources.Fdb.SQLite.SQLiteFDB();
         Assert.True(await fdb.Open(file), fdb.LastErrorMessage);
         var dataset = await fdb.GetDataset(datasetName);

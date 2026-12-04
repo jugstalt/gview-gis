@@ -5,7 +5,7 @@ using Microsoft.Extensions.Logging;
 namespace gView.Pipe.Plugins.Gis.FeatureSets;
 
 /// <summary>
-/// The progress of a node over the features of sets (gView ADR 0006): a log line every 10 seconds with the number,
+/// The progress of a node over the features of record sets (gview-pipe ADR 0049): a log line every 10 seconds with the number,
 /// the share of the total when known, the rate and what the node does, a line at every new phase, and the total
 /// at the end; and the same on the node in the editor while it runs, at most twice a second.
 /// </summary>

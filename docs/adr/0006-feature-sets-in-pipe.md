@@ -1,8 +1,12 @@
 ---
-status: accepted
+status: accepted, superseded in part by gview-pipe ADR 0049
 ---
 
 # Feature sets: many features through the Pipe nodes without items
+
+> **Superseded in part.** Feature sets became the *record sets* of gView.Pipe (gview-pipe ADR 0049): a concept of Pipe
+> itself that the plain nodes understand too. What changed is in [Record sets](#record-sets-gview-pipe-adr-0049) at
+> the end; the rest (reading on demand, the GIS nodes in set mode, dissolve, Write Features, progress) holds.
 
 Read Features turns every feature into a GeoJSON item (ADR 0004), and Pipe keeps the items of every node in memory until the run ends (gview-pipe ADR 0046). A dissolve of the parcel uses of a cadastre, millions of polygons, read for minutes and needed gigabytes before Spatial Aggregate even started: every coordinate a `JsonArray`, then GeoJSON text, then SpatialNET. Streaming items through the whole engine would touch every node, the history, replay and the editor (gview-pipe ADR 0046 decided against it); the GIS nodes are the ones that see such numbers, so the plugin solves it on its own.
 
@@ -31,3 +35,15 @@ Read Features turns every feature into a GeoJSON item (ADR 0004), and Pipe keeps
 - The history stores the set items, not the features.
 - Two credentials pointing to the same database aren't recognized as the same data source when writing a set read from one into the other.
 - `FeatureSetBenchmark` in the tests measures Read → Dissolve → Write with `GVIEW_PIPE_BENCH=items|sets` and `GVIEW_PIPE_BENCH_SIZE`.
+
+## Record sets (gview-pipe ADR 0049)
+
+Feature sets helped only the GIS nodes: a Filter or an If in between needed *To items* and all features in memory again. gView.Pipe made the idea its own as record sets, and the plugin moved onto them.
+
+- **The set item** is `{ type: "RecordSet", source, … }` of Pipe. A `query` set has `provider: "gis"`, the parameters of Read Features as `query`, a `signature` Pipe gives it, `fields` (the schema), `featureClass` and `srs`; Pipe reads only sets it signed itself, so a set item made up of other data (e.g. the body of a webhook) never runs a where clause. A `file` set has `count`, `srs`, `bbox`, `fields` and a preview of its first records for the editor; Pipe writes and reads its file (binary `records`).
+- **A feature is a record** `{ type: "Feature", id, properties, srs }` with the geometry as binary field `geometry` of type `wkb`. *To items* gives the GeoJSON items of before, so expressions keep working; plain nodes pass the geometry on without touching it, and an expression that mentions `geometry` sees GeoJSON.
+- **The plugin registers** a converter for `wkb` (GeoJSON, WKT as text, `bbox` of a set as summary) and the source `gis`, which reads the query of a set and counts it, once per set for Pipe and the progress of the node. The sort of a dissolve goes to the source with a copy of the set; it stays signed.
+- **The GIS nodes** read through Pipe (`IPipeRecordSets`), which they take from the services of the context. They also take sets of other sources, e.g. rows of the SQL node: the fields become the properties, the geometry is the field `geometry` or the first of type `wkb`, the srs that of the record or of its set. Geometry evaluates its parameters through Pipe, so `$set` works and parameters without `{{ }}` are read once.
+- **Read Features** gives *Record set* (read now into the temp folder of the run, for several nodes behind) or *Record set (read on demand)*, the *Feature set* of before; stored workflows migrate (node version 2).
+- **The Feature Set node** keeps its id so that stored workflows run, does what the Record Set node of Pipe does, and is obsolete: hidden in the palette and the node reference. The file format `GPFS` is gone; sets never outlive a run, so nothing stored has to be converted.
+- The plugin needs gView.Pipe.Abstraction 0.1.1; an older host loads it (same line 0.1) and fails only where record sets are used.

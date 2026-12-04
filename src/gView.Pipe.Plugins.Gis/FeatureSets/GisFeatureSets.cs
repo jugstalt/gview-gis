@@ -11,39 +11,68 @@ using System.Text.Json.Nodes;
 namespace gView.Pipe.Plugins.Gis.FeatureSets;
 
 /// <summary>
-/// Feature sets (gView ADR 0006): one item that stands for many features, so millions of them never become items.
-/// <c>{ type: "FeatureSet", source: "query", featureClass, srs, query }</c> is read from the data source by every node
-/// that takes it; <c>{ type: "FeatureSet", source: "file", count, srs, bbox }</c> has its features in the binary
-/// <c>features</c> in the binary store of the execution, which ends with the run.
+/// The GIS nodes on record sets of gView.Pipe (gview-pipe ADR 0049, gView ADR 0006): one item that stands for many
+/// features, so millions of them never become items. A feature is the record <c>{ type: "Feature", id, properties, srs }</c>
+/// with its geometry as the binary field <c>geometry</c> of type <c>wkb</c>. Read Features makes sets read on demand
+/// (provider <c>gis</c>); Pipe keeps the records of the sets the nodes write in the binary store of the run.
 /// </summary>
 static internal class GisFeatureSets
 {
-    public const string Type = "FeatureSet";
-    public const string BinaryName = "features";
-    public const string MimeType = "application/x-gview-pipe-features";
+    public const string GeometryField = "geometry";
+    public const string WkbType = "wkb";
 
-    static public bool IsSet(PipeItem item) => item.Json["type"] is JsonValue type && type.TryGetValue<string>(out var text) && text == Type;
+    static public bool IsSet(PipeItem item) => item.Json["type"] is JsonValue type && type.TryGetValue<string>(out var text) && text == PipeRecordSets.Type;
 
-    static public string? Source(PipeItem item) => item.Json["source"]?.GetValue<string>();
+    /// <summary>The record sets of the host; only nodes that get sets need them.</summary>
+    static public IPipeRecordSets Sets(IPipeNodeContext context)
+        => context.Services.GetService(typeof(IPipeRecordSets)) as IPipeRecordSets
+           ?? throw new PipeException("Record sets need gView.Pipe 0.1.1 or later");
 
     /// <summary>The set of Read Features; the where clause is the raw text of the parameter, never evaluated.</summary>
-    static public PipeItem QueryItem(ReadFeaturesParameters parameters, string where, string featureClass, int? srs)
+    static public PipeItem QueryItem(IPipeNodeContext context, ReadFeaturesParameters parameters, string where, IFeatureClass featureClass, int? srs)
     {
         var query = JsonSerializer.SerializeToNode(parameters, PipeJson.Options)!.AsObject();
         query["where"] = where;
         query["output"] = JsonSerializer.SerializeToNode(GisReadOutput.Features, PipeJson.Options);
-        return new PipeItem(new JsonObject
+        var set = Sets(context).CreateQuerySet(GisRecordSource.Name, query, Fields(featureClass, parameters));
+        set.Json["featureClass"] = featureClass.Name;
+        set.Json["srs"] = srs;
+        return set;
+    }
+
+    /// <summary>The schema of the records Read Features gives: id, the properties it reads, srs and geometry.</summary>
+    static private List<PipeRecordField> Fields(IFeatureClass featureClass, ReadFeaturesParameters parameters)
+    {
+        var names = parameters.Fields.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var fields = new List<PipeRecordField> { new("id", "integer") };
+        foreach (var field in featureClass.Fields?.ToEnumerable() ?? [])
         {
-            ["type"] = Type,
-            ["source"] = "query",
-            ["featureClass"] = featureClass,
-            ["srs"] = srs,
-            ["query"] = query
-        });
+            if (field.type is FieldType.ID or FieldType.Shape or FieldType.GEOMETRY or FieldType.GEOGRAPHY or FieldType.binary
+                || field.name.Equals(featureClass.ShapeFieldName, StringComparison.OrdinalIgnoreCase)
+                || field.name.Equals(featureClass.IDFieldName, StringComparison.OrdinalIgnoreCase)
+                || (names.Length > 0 && !names.Contains(field.name, StringComparer.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+            fields.Add(new($"properties.{field.name}", field.type switch
+            {
+                FieldType.boolean => "boolean",
+                FieldType.biginteger or FieldType.integer or FieldType.smallinteger => "integer",
+                FieldType.Float or FieldType.Double => "number",
+                FieldType.Date => "dateTime",
+                _ => "string"
+            }));
+        }
+        fields.Add(new("srs", "integer"));
+        if (parameters.ReadGeometry)
+        {
+            fields.Add(new(GeometryField, WkbType));
+        }
+        return fields;
     }
 
     /// <summary>
-    /// The items of a port: plain items or feature sets, never both; a node treats several sets as one sequence.
+    /// The items of a port: plain items or record sets, never both; a node treats several sets as one sequence.
     /// </summary>
     static public GisInput Input(IPipeNodeContext context, string port = PipePorts.Main)
     {
@@ -51,180 +80,51 @@ static internal class GisFeatureSets
         var sets = items.Count(IsSet);
         if (sets > 0 && sets < items.Count)
         {
-            throw new PipeException("The input mixes feature sets and items; turn one into the other with the Feature Set node (To items, From items)");
+            throw new PipeException("The input mixes record sets and items; turn one into the other with the Record Set node (To items, From items)");
         }
         return new GisInput(context, items, sets > 0);
     }
 
     /// <summary>The common srs of sets as their items name it; an error when they differ.</summary>
-    static public int? CommonSrs(IEnumerable<PipeItem> sets, string what = "The feature sets") => GisSpatial.CommonSrs(sets, what);
+    static public int? CommonSrs(IEnumerable<PipeItem> sets, string what = "The record sets") => GisSpatial.CommonSrs(sets, what);
 
-    /// <summary>Reads the features of a set one by one.</summary>
-    /// <param name="orderBy">Fields to sort by first, e.g. the Group by of a dissolve; only for query sets.</param>
-    static public async IAsyncEnumerable<GisFeature> ReadAsync(IPipeNodeContext context, PipeItem set, IReadOnlyList<string>? orderBy = null,
+    /// <summary>Reads the features of sets one by one, one set after the other.</summary>
+    /// <param name="orderBy">Fields to sort by first, e.g. the Group by of a dissolve; only for sets of Read Features.</param>
+    static public async IAsyncEnumerable<GisFeature> ReadAsync(IPipeNodeContext context, IReadOnlyList<PipeItem> sets, IReadOnlyList<string>? orderBy = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        switch (Source(set))
+        if (orderBy is { Count: > 0 })
         {
-            case "query":
-                await foreach (var feature in ReadQueryAsync(context, set, orderBy, cancellationToken))
-                {
-                    yield return feature;
-                }
-                break;
-
-            case "file":
-                if (!set.Binary.TryGetValue(BinaryName, out var reference))
-                {
-                    throw new PipeException("The feature set has no features file; it belongs to an execution that has ended");
-                }
-                using (var reader = new GisFeatureFile.Reader(await context.BinaryStore.OpenReadAsync(reference, cancellationToken)))
-                {
-                    GisFeature? feature;
-                    var count = 0L;
-                    while ((feature = reader.Next()) is not null)
-                    {
-                        if ((++count & 1023) == 0)
-                        {
-                            cancellationToken.ThrowIfCancellationRequested();
-                        }
-                        yield return feature;
-                    }
-                }
-                break;
-
-            default:
-                throw new PipeException($"Unknown feature set source '{Source(set)}'");
+            sets = sets.Select(set => IsGisQuery(set) ? GisRecordSource.Ordered(set, orderBy) : set).ToList();
+        }
+        await foreach (var record in Sets(context).ReadAsync(context, sets, cancellationToken))
+        {
+            yield return GisFeature.FromRecord(record);
         }
     }
 
-    /// <summary>Whether the data source can sort a query set by <paramref name="fields"/>: all of them are fields of its feature class.</summary>
+    static private bool IsGisQuery(PipeItem set) => set.Json["source"]?.ToString() == "query" && set.Json["provider"]?.ToString() == GisRecordSource.Name;
+
+    /// <summary>Whether the data source can sort a set of Read Features by <paramref name="fields"/>: all of them are fields of its feature class.</summary>
     static public async Task<bool> CanOrderAsync(IPipeNodeContext context, PipeItem set, IReadOnlyList<string> fields, CancellationToken cancellationToken)
     {
-        if (Source(set) != "query" || fields.Count == 0)
+        if (!IsGisQuery(set) || fields.Count == 0)
         {
             return false;
         }
-        var (parameters, _) = Query(set);
+        var (parameters, _) = GisRecordSource.Query(set);
         var credential = await context.GetCredentialAsync<GisDatasourceCredential>(parameters.CredentialId!, cancellationToken);
         using var dataset = await GisDatasets.OpenAsync(credential);
         var featureClass = await GisDatasets.FeatureClassAsync(dataset, parameters.FeatureClass);
         return fields.All(f => featureClass.FindField(f) is { } field && field.name.All(c => char.IsLetterOrDigit(c) || c == '_'));
     }
 
-    static private (ReadFeaturesParameters Parameters, string Where) Query(PipeItem set)
-    {
-        var query = set.Json["query"] as JsonObject ?? throw new PipeException("The feature set has no query");
-        var parameters = query.Deserialize<ReadFeaturesParameters>(PipeJson.Options) ?? throw new PipeException("The feature set has no query");
-        parameters.Output = GisReadOutput.Features;
-        if (string.IsNullOrEmpty(parameters.CredentialId))
-        {
-            throw new PipeException("The feature set has no data source");
-        }
-        return (parameters, query["where"]?.GetValue<string>() ?? "");
-    }
-
-    static private async IAsyncEnumerable<GisFeature> ReadQueryAsync(IPipeNodeContext context, PipeItem set, IReadOnlyList<string>? orderBy,
-        [EnumeratorCancellation] CancellationToken cancellationToken)
-    {
-        var (parameters, where) = Query(set);
-        if (orderBy is { Count: > 0 })
-        {
-            // the order of the set comes after the one the node needs
-            parameters.OrderBy = string.Join(", ", orderBy.Concat(parameters.OrderBy.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)));
-        }
-
-        var credential = await context.GetCredentialAsync<GisDatasourceCredential>(parameters.CredentialId!, cancellationToken);
-        using var dataset = await GisDatasets.OpenAsync(credential);
-        var featureClass = await GisDatasets.FeatureClassAsync(dataset, parameters.FeatureClass);
-        var filter = ReadFeaturesNode.CreateFilter(featureClass, parameters, where);
-        var srs = ReadFeaturesNode.Project(filter, featureClass, parameters);
-
-        // the node logs the progress; here only what the data source does, e.g. that it sorts before the first row
-        var started = Environment.TickCount64;
-        context.Logger.LogInformation("Reading {FeatureClass}{Where}{Order}", featureClass.Name,
-            string.IsNullOrWhiteSpace(filter.WhereClause) ? "" : $" where {filter.WhereClause}",
-            string.IsNullOrWhiteSpace(parameters.OrderBy) ? "" : $", sorted by {parameters.OrderBy} (the data source sorts before the first feature)");
-        using var cursor = await featureClass.GetFeatures(filter);
-        IFeature? feature;
-        var count = 0L;
-        while (cursor is not null && (feature = await cursor.NextFeature()) is not null)
-        {
-            if ((++count & 1023) == 0)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-            }
-            if (count == 1 && Environment.TickCount64 - started > 2000)
-            {
-                context.Logger.LogInformation("{FeatureClass}: the first feature came after {Seconds:N1} s", featureClass.Name, (Environment.TickCount64 - started) / 1000.0);
-            }
-            yield return GisFeature.FromGView(feature, featureClass, srs);
-            if (parameters.Limit > 0 && count >= parameters.Limit)
-            {
-                break;
-            }
-        }
-    }
-
     /// <summary>
-    /// The number of features of the sets, for the progress of a node: a file set has it, a query set is counted by
-    /// the data source with the same filter (its whole table at once when there is no filter). Null when unknown;
-    /// counting never stops the node.
+    /// The number of features of the sets, for the progress of a node: a file set has it, a set of Read Features is
+    /// counted by the data source. Null when unknown; counting never stops the node.
     /// </summary>
-    static public async Task<long?> CountAsync(IPipeNodeContext context, IReadOnlyList<PipeItem> sets, CancellationToken cancellationToken)
-    {
-        long total = 0;
-        foreach (var set in sets)
-        {
-            if (Source(set) == "file")
-            {
-                if (set.Json["count"] is not JsonValue value || !value.TryGetValue<long>(out var count))
-                {
-                    return null;
-                }
-                total += count;
-                continue;
-            }
-
-            try
-            {
-                var (parameters, where) = Query(set);
-                var credential = await context.GetCredentialAsync<GisDatasourceCredential>(parameters.CredentialId!, cancellationToken);
-                using var dataset = await GisDatasets.OpenAsync(credential);
-                var featureClass = await GisDatasets.FeatureClassAsync(dataset, parameters.FeatureClass);
-                long count;
-                if (string.IsNullOrWhiteSpace(where) && string.IsNullOrWhiteSpace(parameters.MatchField) && parameters.SpatialFilter == GisSpatialFilter.None)
-                {
-                    count = await featureClass.CountFeatures();
-                }
-                else
-                {
-                    parameters.Output = GisReadOutput.Count;
-                    var filter = ReadFeaturesNode.CreateFilter(featureClass, parameters, where);
-                    count = 0;
-                    using var cursor = await featureClass.GetFeatures(filter);
-                    while (cursor is not null && await cursor.NextFeature() is not null)
-                    {
-                        if ((++count & 4095) == 0)
-                        {
-                            cancellationToken.ThrowIfCancellationRequested();
-                        }
-                    }
-                }
-                if (count < 0)
-                {
-                    return null;
-                }
-                total += parameters.Limit > 0 ? Math.Min(count, parameters.Limit) : count;
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                context.Logger.LogDebug(ex, "The features of the set could not be counted");
-                return null;
-            }
-        }
-        return total;
-    }
+    static public Task<long?> CountAsync(IPipeNodeContext context, IReadOnlyList<PipeItem> sets, CancellationToken cancellationToken)
+        => Sets(context).CountAsync(context, sets, cancellationToken);
 
     /// <summary>
     /// The input with every set read on demand from the data source of <paramref name="credentialId"/> read into one file
@@ -233,7 +133,7 @@ static internal class GisFeatureSets
     /// </summary>
     static public async Task<GisInput> DetachAsync(IPipeNodeContext context, GisInput input, string? credentialId, CancellationToken cancellationToken)
     {
-        if (!input.IsSets || !input.Items.Any(set => Source(set) == "query" && set.Json["query"]?["credentialId"]?.ToString() == credentialId))
+        if (!input.IsSets || !input.Items.Any(set => IsGisQuery(set) && set.Json["query"]?["credentialId"]?.ToString() == credentialId))
         {
             return input;
         }
@@ -252,51 +152,53 @@ static internal class GisFeatureSets
 
     /// <summary>A new file set in the binary store of the execution.</summary>
     static public async Task<GisFeatureSetWriter> CreateAsync(IPipeNodeContext context, PipeBinaryPlacement placement = PipeBinaryPlacement.Auto, CancellationToken cancellationToken = default)
-        => new(await context.BinaryStore.CreateAsync("features.gpfs", MimeType, placement, cancellationToken));
+        => new(await Sets(context).CreateAsync(context, null, placement, cancellationToken));
 }
 
-/// <summary>Writes the features of a new file set.</summary>
+/// <summary>Writes the features of a new file set; the srs of the set is the one all features have.</summary>
 internal sealed class GisFeatureSetWriter : IAsyncDisposable
 {
-    private readonly PipeBinaryWriter _binary;
-    private readonly GisFeatureFile.Writer _writer;
+    private readonly IPipeRecordSetWriter _writer;
+    private readonly HashSet<int> _srs = new();
+    private bool _withoutSrs;
 
-    public GisFeatureSetWriter(PipeBinaryWriter binary)
+    public GisFeatureSetWriter(IPipeRecordSetWriter writer)
     {
-        _binary = binary;
-        _writer = new GisFeatureFile.Writer(binary.Stream);
+        _writer = writer;
     }
 
     public long Count => _writer.Count;
 
-    public void Add(GisFeature feature) => _writer.Add(feature);
+    public void Add(GisFeature feature)
+    {
+        if (_writer.Count == 0 && _writer.Fields is null)
+        {
+            // the schema of the first feature; the types come from its values
+            _writer.Fields = [new("id", null), .. feature.Properties.Select(p => new PipeRecordField($"properties.{p.Key}", null)), new("srs", "integer"),
+                new(GisFeatureSets.GeometryField, GisFeatureSets.WkbType)];
+        }
+        if (feature.Srs is { } srs)
+        {
+            _srs.Add(srs);
+        }
+        else
+        {
+            _withoutSrs = true;
+        }
+        _writer.Add(feature.ToRecord());
+    }
 
     /// <summary>The set item.</summary>
-    public async Task<PipeItem> CompleteAsync(CancellationToken cancellationToken = default)
+    public Task<PipeItem> CompleteAsync(CancellationToken cancellationToken = default)
     {
-        _writer.Finish();
-        var reference = await _binary.CompleteAsync(cancellationToken);
-        var bbox = _writer.BoundingBox;
-        var item = new PipeItem(new JsonObject
-        {
-            ["type"] = GisFeatureSets.Type,
-            ["source"] = "file",
-            ["count"] = _writer.Count,
-            ["srs"] = _writer.Srs,
-            ["bbox"] = bbox is null ? null : new JsonArray(bbox.Select(v => (JsonNode?)v).ToArray())
-        });
-        item.Binary[GisFeatureSets.BinaryName] = reference;
-        return item;
+        _writer.Properties["srs"] = _srs.Count == 1 && !_withoutSrs ? _srs.First() : null;
+        return _writer.CompleteAsync(cancellationToken);
     }
 
-    public async ValueTask DisposeAsync()
-    {
-        _writer.Dispose();
-        await _binary.DisposeAsync();
-    }
+    public ValueTask DisposeAsync() => _writer.DisposeAsync();
 }
 
-/// <summary>The input of a GIS node: items, or feature sets read feature by feature.</summary>
+/// <summary>The input of a GIS node: items, or record sets read feature by feature.</summary>
 internal sealed class GisInput
 {
     private readonly IPipeNodeContext _context;
@@ -320,31 +222,39 @@ internal sealed class GisInput
     public async IAsyncEnumerable<(PipeItem Item, SpatialNET.IGeometry2D? Geometry)> FeaturesAsync(bool geometryInItem = false,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        foreach (var set in Items)
+        await foreach (var feature in GisFeatureSets.ReadAsync(_context, Items, null, cancellationToken))
         {
-            await foreach (var feature in GisFeatureSets.ReadAsync(_context, set, null, cancellationToken))
+            var geometry = feature.Geometry();
+            var item = feature.ToItem(withGeometry: false);
+            if (geometryInItem)
             {
-                var geometry = feature.Geometry();
-                var item = feature.ToItem(withGeometry: false);
-                if (geometryInItem)
-                {
-                    item.Json["geometry"] = GisSpatial.ToJson(geometry);
-                }
-                yield return (item, geometry);
+                item.Json["geometry"] = GisSpatial.ToJson(geometry);
             }
+            yield return (item, geometry);
+        }
+    }
+
+    /// <summary>
+    /// The records of all sets with the item of their feature as <see cref="FeaturesAsync"/> makes it, for
+    /// <see cref="IPipeRecordSets.GetParameters"/> (<c>$set</c>).
+    /// </summary>
+    public async IAsyncEnumerable<(PipeRecord Record, PipeItem Item, SpatialNET.IGeometry2D? Geometry)> RecordsAsync(bool geometryInItem = false,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        await foreach (var record in GisFeatureSets.Sets(_context).ReadAsync(_context, Items, cancellationToken))
+        {
+            var feature = GisFeature.FromRecord(record);
+            var geometry = feature.Geometry();
+            var item = feature.ToItem(withGeometry: false);
+            if (geometryInItem)
+            {
+                item.Json["geometry"] = GisSpatial.ToJson(geometry);
+            }
+            yield return (record, item, geometry);
         }
     }
 
     /// <summary>The features of all sets one after the other.</summary>
-    public async IAsyncEnumerable<GisFeature> RawFeaturesAsync(IReadOnlyList<string>? orderBy = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
-    {
-        foreach (var set in Items)
-        {
-            await foreach (var feature in GisFeatureSets.ReadAsync(_context, set, orderBy, cancellationToken))
-            {
-                yield return feature;
-            }
-        }
-    }
+    public IAsyncEnumerable<GisFeature> RawFeaturesAsync(IReadOnlyList<string>? orderBy = null, CancellationToken cancellationToken = default)
+        => GisFeatureSets.ReadAsync(_context, Items, orderBy, cancellationToken);
 }
-

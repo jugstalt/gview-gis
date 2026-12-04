@@ -1,13 +1,13 @@
 [
   {
     "title": "Dissolve millions of parcel uses by land use",
-    "description": "With a feature set of Read Features the features are read one by one: the data source sorts them by Group by and each group is dissolved and written out before the next. The result is a feature set again, e.g. for Write Features.",
+    "description": "With a record set of Read Features (read on demand) the features are read one by one: the data source sorts them by Group by and each group is dissolved and written out before the next. The result is a record set again, e.g. for Write Features.",
     "parameters": { "operation": "dissolve", "groupBy": [ "landuse" ], "aggregates": { "parts": "count" } },
     "input": [
-      { "type": "FeatureSet", "source": "query", "featureClass": "parcel_uses", "srs": 31256, "query": { "featureClass": "parcel_uses", "fields": "landuse", "where": "", "output": "features" } }
+      { "type": "RecordSet", "source": "query", "provider": "gis", "query": { "featureClass": "parcel_uses", "fields": "landuse", "where": "", "output": "features" }, "signature": "...", "featureClass": "parcel_uses", "srs": 31256 }
     ],
     "output": [
-      { "type": "FeatureSet", "source": "file", "count": 14, "srs": 31256, "bbox": [ -105211.4, 158032.9, 32115.0, 270114.6 ] }
+      { "type": "RecordSet", "source": "file", "count": 14, "srs": 31256, "bbox": [ -105211.4, 158032.9, 32115.0, 270114.6 ], "fields": [ { "name": "id", "type": null }, { "name": "properties.landuse", "type": "string" }, { "name": "properties.parts", "type": "integer" }, { "name": "srs", "type": "integer" }, { "name": "geometry", "type": "wkb" } ] }
     ],
     "verified": false
   },

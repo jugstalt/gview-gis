@@ -11,7 +11,7 @@ using G = gView.Framework.Geometry;
 namespace gView.Pipe.Plugins.Gis.FeatureSets;
 
 /// <summary>
-/// One feature of a feature set (gView ADR 0006): object id, properties, srs and the geometry as 2D WKB.
+/// One feature of a record set (gview-pipe ADR 0049): object id, properties, srs and the geometry as 2D WKB.
 /// WKB is what both gView (Write Features) and SpatialNET (the spatial nodes) read without going through GeoJSON.
 /// </summary>
 internal sealed class GisFeature
@@ -42,6 +42,27 @@ internal sealed class GisFeature
             Properties = json["properties"] is JsonObject properties ? (JsonObject)properties.DeepClone() : new JsonObject(),
             Srs = GisSpatialReferences.ToEpsg(json["srs"]),
             Wkb = ToWkb(useGeometry ? geometry : GisSpatial.Geometry(item))
+        };
+    }
+
+    /// <summary>
+    /// A feature of a record: a GIS record <c>{ type: "Feature", id, properties, srs }</c>, or a flat record of another
+    /// source (e.g. a row of the SQL node) whose fields become the properties. The geometry is the binary field
+    /// <c>geometry</c>, or else the first of type <c>wkb</c>; the srs that of the record, or else that of its set.
+    /// </summary>
+    static public GisFeature FromRecord(PipeRecord record)
+    {
+        var json = record.Json;
+        var isFeature = json["properties"] is JsonObject;
+        var wkb = record.Binary.TryGetValue(GisFeatureSets.GeometryField, out var geometry) && geometry.Type == GisFeatureSets.WkbType
+            ? geometry
+            : record.Binary.Values.FirstOrDefault(b => b.Type == GisFeatureSets.WkbType);
+        return new()
+        {
+            Id = isFeature ? json["id"] : null,
+            Properties = isFeature ? (JsonObject)json["properties"]! : json,
+            Srs = GisSpatialReferences.ToEpsg(isFeature ? json["srs"] : null) ?? GisSpatialReferences.ToEpsg(record.Set?.Json["srs"]),
+            Wkb = wkb?.Data
         };
     }
 
@@ -106,6 +127,26 @@ internal sealed class GisFeature
             ["properties"] = Properties.DeepClone(),
             ["srs"] = Srs
         });
+
+    /// <summary>
+    /// The feature as record <c>{ type: "Feature", id, properties, srs }</c> with the geometry as binary field
+    /// <c>geometry</c> of type <c>wkb</c>: <i>To items</i> of the Record Set node gives the items of <see cref="ToItem"/>.
+    /// </summary>
+    public PipeRecord ToRecord()
+    {
+        var record = new PipeRecord(new JsonObject
+        {
+            ["type"] = "Feature",
+            ["id"] = Id?.DeepClone(),
+            ["properties"] = Properties.Parent is null ? Properties : Properties.DeepClone(),
+            ["srs"] = Srs
+        });
+        if (Wkb is not null)
+        {
+            record.Binary[GisFeatureSets.GeometryField] = new PipeRecordBinary(GisFeatureSets.WkbType, Wkb);
+        }
+        return record;
+    }
 
     #endregion
 }

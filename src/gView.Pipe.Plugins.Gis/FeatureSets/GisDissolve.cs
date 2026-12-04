@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 namespace gView.Pipe.Plugins.Gis.FeatureSets;
 
 /// <summary>
-/// Dissolve over a feature set, feature by feature (gView ADR 0006, 0007). Each group keeps its aggregates and the WKB
+/// Dissolve over a record set, feature by feature (gView ADR 0006, 0007, gview-pipe ADR 0049). Each group keeps its aggregates and the WKB
 /// of its geometries with a key along a Morton curve of their centres. A group is united when it ends (sorted input),
 /// at the end, or early when the buffered WKB of all groups passes <see cref="MaxBufferedBytes"/>: sorted by the key,
 /// so neighbours meet, in blocks of <see cref="BlockSize"/> and then <see cref="Fanout"/> results at a time, on all threads. All
@@ -135,7 +135,7 @@ internal sealed class GisDissolve
         }
 
         double minX = double.PositiveInfinity, minY = double.PositiveInfinity, maxX = double.NegativeInfinity, maxY = double.NegativeInfinity;
-        GisFeatureFile.WkbBounds.Extend(wkb, ref minX, ref minY, ref maxX, ref maxY);
+        GisWkb.Extend(wkb, ref minX, ref minY, ref maxX, ref maxY);
         if (!double.IsFinite(minX))
         {
             return;   // an empty geometry

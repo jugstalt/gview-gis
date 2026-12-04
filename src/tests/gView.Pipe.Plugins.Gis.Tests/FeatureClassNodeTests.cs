@@ -18,7 +18,7 @@ public sealed class FeatureClassNodeTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         Directory.CreateDirectory(_folder);
-        new GisPluginStartup().ConfigureServices(null!);
+        new GisPluginStartup().ConfigureServices(new Microsoft.Extensions.DependencyInjection.ServiceCollection());
 
         var file = Path.Combine(_folder, "grid.fdb");
         var database = new SQLiteFDB();

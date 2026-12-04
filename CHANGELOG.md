@@ -24,6 +24,16 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   same data source into the temp folder first. 250,000 polygons Read → Dissolve → Write: 33 s and 160 MB instead of
   195 s and 6.3 GB, one million 93 s and 220 MB; needs gView.Pipe.Abstraction with `IPipeBinaryStore.CreateAsync` (gview-pipe ADR 0047); tests
   and `FeatureSetBenchmark`.
+- gView.Pipe plugin: the feature sets are record sets of gView.Pipe now (gview-pipe ADR 0049, [ADR 0006](docs/adr/0006-feature-sets-in-pipe.md)),
+  so Filter, If, Switch, Set and Limit take millions of features as well, feature by feature, and `$set` names the set
+  in expressions. A feature is the record `{ type: "Feature", id, properties, srs }` with its geometry as binary field
+  `geometry` of type `wkb`; the plugin registers the WKB converter (GeoJSON for expressions and items, WKT as text,
+  `bbox` of the set) and the source `gis` of the sets read on demand, which Pipe signs, so a set item made up of other
+  data never runs a query. Read Features: Output *Record set* (read now into the temp folder of the run) and *Record
+  set (read on demand)*; stored workflows with *Feature set* migrate to the latter (node version 2). The GIS nodes
+  also read sets of other sources, e.g. the SQL node, with the fields as properties. The *Feature Set* node is
+  obsolete and hidden: stored workflows keep running, new ones use *Record Set* of gView.Pipe. Needs
+  gView.Pipe.Abstraction 0.1.1; the internal `GPFS` file is gone.
 - gView.Pipe plugin: dissolve of millions of polygons ([ADR 0007](docs/adr/0007-dissolve-of-millions.md)): per group
   in Morton order, in blocks of 1,000 on all processors (*Threads*, Advanced) and then 16 results at a time, with one
   grid, so borders shared by neighbours cancel in SpatialNET before the overlay. The land use of a cadastre (3.1

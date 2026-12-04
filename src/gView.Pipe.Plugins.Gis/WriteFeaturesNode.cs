@@ -208,8 +208,8 @@ public sealed class WriteFeaturesNode : IPipeNode<WriteFeaturesParameters>, IPip
     }
 
     /// <summary>
-    /// Feature sets are written in chunks of the batch size, so they never are in memory as a whole (gView ADR 0006).
-    /// Main gets one item with the numbers, Error (Skip item) a feature set of the features that failed, each with
+    /// Record sets are written in chunks of the batch size, so they never are in memory as a whole (gview-pipe ADR 0049).
+    /// Main gets one item with the numbers, Error (Skip item) a record set of the features that failed, each with
     /// the reason in its property <c>error</c>.
     /// </summary>
     static private async Task<PipeNodeResult> WriteSetsAsync(IPipeNodeContext context, GisInput input, Writer writer, IFeatureClass featureClass,

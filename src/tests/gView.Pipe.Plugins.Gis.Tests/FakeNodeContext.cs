@@ -57,7 +57,8 @@ internal sealed class FakeNodeContext(object parameters, IReadOnlyDictionary<str
     public List<PipeNodeProgress> Reports { get; } = new();
 
     public void ReportProgress(PipeNodeProgress progress) => Reports.Add(progress);
-    public IServiceProvider Services => throw new NotSupportedException();
+    /// <summary>The record sets for the nodes that get sets (<see cref="TestRecordSets"/>).</summary>
+    public IServiceProvider Services { get; init; } = TestServices.Instance;
 
     static public async Task<List<JsonObject>> RunAsync(IPipeNode node, object parameters, Dictionary<string, object> credentials, params JsonObject[] input)
     {

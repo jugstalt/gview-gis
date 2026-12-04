@@ -52,7 +52,7 @@ public sealed class SpatialAggregateParameters
     public Dictionary<string, string> Aggregates { get; set; } = new();
 
     [PipeParameter(Label = "Threads", Order = 7, Expressions = false, Advanced = true, ShowWhen = nameof(Operation), ShowWhenValues = ["dissolve"],
-        Description = "Unions a dissolve of a feature set runs at the same time, e.g. 4 to leave cores to others; 0 uses all processors")]
+        Description = "Unions a dissolve of a record set runs at the same time, e.g. 4 to leave cores to others; 0 uses all processors")]
     [Range(0, 256)]
     public int Threads { get; set; }
 
@@ -105,8 +105,8 @@ public sealed class SpatialAggregateNode : IPipeNode<SpatialAggregateParameters>
     }
 
     /// <summary>
-    /// The set is read feature by feature (gView ADR 0006): a dissolve keeps only its groups, the other operations
-    /// keep the geometries they need, not GeoJSON. The result is a feature set again.
+    /// The set is read feature by feature (gview-pipe ADR 0049): a dissolve keeps only its groups, the other operations
+    /// keep the geometries they need, not GeoJSON. The result is a record set again.
     /// </summary>
     static private async Task<PipeNodeResult> ExecuteOnSetsAsync(IPipeNodeContext context, GisInput input, CancellationToken cancellationToken)
     {

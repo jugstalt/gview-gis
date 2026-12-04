@@ -29,7 +29,7 @@ public sealed class FeatureSetBenchmark(ITestOutputHelper output)
         }
         var size = int.TryParse(Environment.GetEnvironmentVariable("GVIEW_PIPE_BENCH_SIZE"), out var s) ? s : 300;
 
-        new GisPluginStartup().ConfigureServices(null!);
+        new GisPluginStartup().ConfigureServices(new Microsoft.Extensions.DependencyInjection.ServiceCollection());
         var file = await DatabaseAsync(size);
         var credentials = new Dictionary<string, object>
         {
@@ -44,7 +44,7 @@ public sealed class FeatureSetBenchmark(ITestOutputHelper output)
         }
 
         await FakeNodeContext.RunAsync(new FeatureClassNode(), new { credentialId = "bench", featureClass = "result", operation = "truncate" }, credentials, new System.Text.Json.Nodes.JsonObject());
-        var read = await FakeNodeContext.RunItemsAsync(new ReadFeaturesNode(), new { credentialId = "bench", featureClass = "squares", output = mode == "sets" ? "featureSet" : "features" }, credentials, store, new PipeItem());
+        var read = await FakeNodeContext.RunItemsAsync(new ReadFeaturesNode(), new { credentialId = "bench", featureClass = "squares", output = mode == "sets" ? "recordSetOnDemand" : "features" }, credentials, store, new PipeItem());
         Step($"read ({read.Count:N0} items)");
         var dissolved = await FakeNodeContext.RunItemsAsync(new SpatialAggregateNode(), new { operation = "dissolve", groupBy = new[] { "landuse" }, aggregates = new Dictionary<string, string> { ["parts"] = "count" } },
             credentials, store, read.ToArray());

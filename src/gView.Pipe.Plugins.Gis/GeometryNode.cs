@@ -175,22 +175,19 @@ public sealed class GeometryNode : IPipeNode<GeometryParameters>
         return PipeNodeResult.FromMain(output);
     }
 
-    /// <summary>Feature by feature from set to set (gView ADR 0006); expressions see each feature as item.</summary>
+    /// <summary>Feature by feature from set to set (gview-pipe ADR 0049); expressions see each feature as item.</summary>
     static private async Task<PipeNodeResult> ExecuteOnSetsAsync(IPipeNodeContext context, GisInput input, CancellationToken cancellationToken)
     {
-        // without {{ }} the parameters are the same for every feature
-        var perFeature = GisExpressions.HasExpressions(context.RawParameters);
-        var geometryInItem = perFeature && GisExpressions.MentionsGeometry(context.RawParameters);
-        var fixedParameters = perFeature ? null : context.GetParameters<GeometryParameters>();
+        // Pipe evaluates the parameters once when they hold no {{ }}; $set is the set of the feature
+        var sets = GisFeatureSets.Sets(context);
+        var geometryInItem = GisExpressions.MentionsGeometry(context.RawParameters);
         var progress = new GisProgress(context, "processed").CountInBackground(input.Items, cancellationToken);
 
         await using var writer = await GisFeatureSets.CreateAsync(context, cancellationToken: cancellationToken);
-        var index = 0;
-        await foreach (var (item, geometry) in input.FeaturesAsync(geometryInItem, cancellationToken))
+        await foreach (var (record, item, geometry) in input.RecordsAsync(geometryInItem, cancellationToken))
         {
             progress.Step();
-            var parameters = fixedParameters ?? context.GetParameters<GeometryParameters>(item, index);
-            index++;
+            var parameters = sets.GetParameters<GeometryParameters>(context, record, item);
             foreach (var result in Process(item, geometry, parameters))
             {
                 writer.Add(GisFeature.FromItem(result.Item, result.Changed ? result.Geometry : geometry, useGeometry: true));
@@ -272,7 +269,7 @@ public sealed class GeometryNode : IPipeNode<GeometryParameters>
         {
             return GisSpatial.IsEmpty(geometry) ? [] : [geometry];
         }
-        return GisFeatureFile.WkbBounds.Parts(GisFeature.ToWkb(geometry)!)
+        return GisWkb.Parts(GisFeature.ToWkb(geometry)!)
             .Select(wkb => new GisFeature { Wkb = wkb }.Geometry())
             .OfType<IGeometry2D>();
     }

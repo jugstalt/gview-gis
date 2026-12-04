@@ -27,7 +27,7 @@ public sealed class RealDissolveBenchmark(ITestOutputHelper output)
         }
         var limit = int.TryParse(Environment.GetEnvironmentVariable("GVIEW_PIPE_PROBE_LIMIT"), out var l) ? l : 0;
 
-        new GisPluginStartup().ConfigureServices(null!);
+        new GisPluginStartup().ConfigureServices(new Microsoft.Extensions.DependencyInjection.ServiceCollection());
         using var fdb = new gView.DataSources.Fdb.SQLite.SQLiteFDB();
         Assert.True(await fdb.Open(file), fdb.LastErrorMessage);
         var featureClass = (IFeatureClass)(await (await fdb.GetDataset(datasetName))!.Element(className))!.Class;

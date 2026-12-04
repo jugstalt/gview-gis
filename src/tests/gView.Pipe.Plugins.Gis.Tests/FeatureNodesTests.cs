@@ -18,7 +18,7 @@ public sealed class FeatureNodesTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         Directory.CreateDirectory(_folder);
-        new GisPluginStartup().ConfigureServices(null!);  // what the Pipe host does when it loads the plugin
+        new GisPluginStartup().ConfigureServices(new Microsoft.Extensions.DependencyInjection.ServiceCollection());  // what the Pipe host does when it loads the plugin
 
         // a gView feature database in a SQLite file: it can insert, update and delete (shape files can't update)
         var file = Path.Combine(_folder, "grid.fdb");

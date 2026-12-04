@@ -1,12 +1,16 @@
 using gView.Framework.Common;
+using gView.Pipe.Abstraction.Data;
 using gView.Pipe.Abstraction.Plugins;
+using gView.Pipe.Plugins.Gis.FeatureSets;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace gView.Pipe.Plugins.Gis;
 
 /// <summary>
 /// Points gView at the folder this plugin was loaded from: the PlugInManager looks for the data sources
-/// there instead of in the folder of the host (gview-pipe ADR 0044).
+/// there instead of in the folder of the host (gview-pipe ADR 0044). Brings the geometries of record sets (WKB) and
+/// the sets Read Features reads on demand (gview-pipe ADR 0049).
 /// </summary>
 public sealed class GisPluginStartup : IPipePluginStartup
 {
@@ -15,5 +19,8 @@ public sealed class GisPluginStartup : IPipePluginStartup
         PlugInManager.PluginDirectory = Path.GetDirectoryName(typeof(GisPluginStartup).Assembly.Location);
         PlugInManager.InitSilent = true;
         SystemInfo.RegisterApplicationEnvironment(SystemInfo.App.Command);
+
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPipeRecordBinaryConverter, GisWkbConverter>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPipeRecordSource, GisRecordSource>());
     }
 }

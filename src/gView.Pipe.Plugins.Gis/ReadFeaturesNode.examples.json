@@ -138,11 +138,11 @@
     "verified": false
   },
   {
-    "title": "Millions of parcels as a feature set",
-    "description": "Output Feature set gives one item that stands for the features; Spatial Aggregate, Geometry, Spatial Join and Write Features read them one by one when they run, so they never are in memory all at once.",
+    "title": "Millions of parcels as a record set",
+    "description": "Output Record set (read on demand) gives one item that stands for the features; the GIS nodes and the plain ones such as Filter, If and Set read them one by one when they run, so they never are in memory all at once. Output Record set reads them into the temp folder of the run first, for several nodes behind.",
     "parameters": {
       "featureClass": "parcel_uses",
-      "output": "featureSet",
+      "output": "recordSetOnDemand",
       "fields": "landuse"
     },
     "input": [
@@ -150,11 +150,19 @@
     ],
     "output": [
       {
-        "type": "FeatureSet",
+        "type": "RecordSet",
         "source": "query",
+        "provider": "gis",
+        "query": { "featureClass": "parcel_uses", "fields": "landuse", "where": "", "output": "features" },
+        "signature": "...",
+        "fields": [
+          { "name": "id", "type": "integer" },
+          { "name": "properties.landuse", "type": "string" },
+          { "name": "srs", "type": "integer" },
+          { "name": "geometry", "type": "wkb" }
+        ],
         "featureClass": "parcel_uses",
-        "srs": 31256,
-        "query": { "featureClass": "parcel_uses", "fields": "landuse", "where": "", "output": "features" }
+        "srs": 31256
       }
     ],
     "verified": false

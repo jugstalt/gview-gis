@@ -13,7 +13,7 @@ using Path = System.IO.Path;
 
 namespace gView.Pipe.Plugins.Gis.Tests;
 
-/// <summary>Feature sets (gView ADR 0006): read on demand, cached, processed and written feature by feature.</summary>
+/// <summary>Record sets of the GIS nodes (gView ADR 0006, gview-pipe ADR 0049): read on demand, cached, processed and written feature by feature.</summary>
 public sealed class FeatureSetTests : IAsyncLifetime
 {
     private readonly string _folder = Path.Combine(Path.GetTempPath(), "gview-pipe-gis-tests", Guid.NewGuid().ToString("N"));
@@ -23,7 +23,7 @@ public sealed class FeatureSetTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         Directory.CreateDirectory(_folder);
-        new GisPluginStartup().ConfigureServices(null!);
+        new GisPluginStartup().ConfigureServices(new Microsoft.Extensions.DependencyInjection.ServiceCollection());
 
         var file = Path.Combine(_folder, "cadastre.fdb");
         var database = new SQLiteFDB();
@@ -69,7 +69,7 @@ public sealed class FeatureSetTests : IAsyncLifetime
 
     private async Task<PipeItem> ReadSetAsync(string featureClass = "parcels")
     {
-        var output = await FakeNodeContext.RunItemsAsync(new ReadFeaturesNode(), new { credentialId = "cadastre", featureClass, output = "featureSet" }, _credentials, _store, new PipeItem());
+        var output = await FakeNodeContext.RunItemsAsync(new ReadFeaturesNode(), new { credentialId = "cadastre", featureClass, output = "recordSetOnDemand" }, _credentials, _store, new PipeItem());
         return Assert.Single(output);
     }
 
@@ -85,7 +85,7 @@ public sealed class FeatureSetTests : IAsyncLifetime
     {
         var set = await ReadSetAsync();
 
-        Assert.Equal("FeatureSet", set.Json["type"]!.GetValue<string>());
+        Assert.Equal("RecordSet", set.Json["type"]!.GetValue<string>());
         Assert.Equal("query", set.Json["source"]!.GetValue<string>());
         Assert.Equal("parcels", set.Json["featureClass"]!.GetValue<string>());
         Assert.Empty(set.Binary);
@@ -106,7 +106,7 @@ public sealed class FeatureSetTests : IAsyncLifetime
             Assert.Equal("file", cached.Json["source"]!.GetValue<string>());
             Assert.Equal(5, cached.Json["count"]!.GetValue<long>());
             Assert.Equal("[0,0,50,10]", cached.Json["bbox"]!.ToJsonString());
-            Assert.True(cached.Binary.ContainsKey("features"));
+            Assert.True(cached.Binary.ContainsKey("records"));
             Assert.Equal(5, (await ToItemsAsync(cached)).Count);
         }
     }
@@ -137,7 +137,7 @@ public sealed class FeatureSetTests : IAsyncLifetime
         foreach (var set in new[] { querySet, cachedSet })
         {
             var result = Assert.Single(await FakeNodeContext.RunItemsAsync(new SpatialAggregateNode(), parameters, _credentials, _store, set));
-            Assert.Equal("FeatureSet", result.Json["type"]!.GetValue<string>());
+            Assert.Equal("RecordSet", result.Json["type"]!.GetValue<string>());
             var fromSet = await ToItemsAsync(result);
 
             Assert.Equal(fromItems.Select(f => Text(f, "landuse")).Order(), fromSet.Select(f => Text(f, "landuse")).Order());
@@ -286,7 +286,7 @@ public sealed class FeatureSetTests : IAsyncLifetime
         var error = await Assert.ThrowsAsync<PipeException>(() => FakeNodeContext.RunItemsAsync(new GeometryNode(), new { operation = "centroid" }, _credentials, _store,
             set, new PipeItem(Square("x", "x", 0, 0))));
 
-        Assert.Contains("mixes feature sets and items", error.Message);
+        Assert.Contains("mixes record sets and items", error.Message);
     }
 
     [Fact]
@@ -297,19 +297,12 @@ public sealed class FeatureSetTests : IAsyncLifetime
         polygon.AddRing(new Hole(new List<IPoint> { new Point(2, 2), new Point(4, 2), new Point(4, 4), new Point(2, 4) }));
 
         var feature = new GisFeature { Id = 7, Properties = new JsonObject { ["a"] = "ä" }, Srs = 31256, Wkb = GisFeature.ToWkb((IGeometry)polygon) };
-        using var buffer = new MemoryStream();
-        using (var writer = new GisFeatureFile.Writer(buffer))
-        {
-            writer.Add(feature);
-            writer.Finish();
-            Assert.Equal([0, 0, 10, 10], writer.BoundingBox!);
-            Assert.Equal(31256, writer.Srs);
-        }
+        var record = feature.ToRecord();
 
-        buffer.Position = 0;
-        using var reader = new GisFeatureFile.Reader(buffer);
-        var back = reader.Next()!;
-        Assert.Null(reader.Next());
+        Assert.Equal("""{"type":"Feature","id":7,"properties":{"a":"ä"},"srs":31256}""", record.Json.ToJsonString(new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+        Assert.Equal("wkb", record.Binary["geometry"].Type);
+
+        var back = GisFeature.FromRecord(record);
 
         Assert.Equal(7, back.Id!.GetValue<int>());
         Assert.Equal("ä", back.Properties["a"]!.GetValue<string>());
@@ -318,5 +311,64 @@ public sealed class FeatureSetTests : IAsyncLifetime
         var gview = Assert.IsAssignableFrom<IPolygon>(back.GViewGeometry());
         Assert.Equal(2, gview.RingCount);
         Assert.Equal(96, GisFeature.ToWkb(gview) is { } again ? new GisFeature { Wkb = again }.Geometry()!.Area() : 0, 6);
+    }
+
+    [Fact]
+    public void The_wkb_converter_gives_geojson_wkt_and_the_bounding_box()
+    {
+        var converter = new GisWkbConverter();
+        var wkb = converter.FromJson(Square("x", "x", 10, 0)["geometry"])!;
+
+        Assert.Equal("Polygon", converter.ToJson(wkb)!["type"]!.GetValue<string>());
+        Assert.StartsWith("POLYGON", converter.ToText(wkb));
+        Assert.Null(converter.FromJson(null));
+
+        var summary = converter.CreateSummary();
+        summary.Add(wkb);
+        summary.Add(converter.FromJson(Square("y", "y", 40, 0)["geometry"])!);
+        var set = new JsonObject();
+        summary.WriteTo(set);
+        Assert.Equal(["bbox"], summary.Keys);
+        Assert.Equal("[10,0,50,10]", set["bbox"]!.ToJsonString());
+    }
+
+    [Fact]
+    public void A_flat_record_of_another_source_is_a_feature_with_its_fields_as_properties()
+    {
+        var set = new PipeItem(new JsonObject { ["type"] = "RecordSet", ["srs"] = 4326 });
+        var record = new PipeRecord(new JsonObject { ["name"] = "A", ["amount"] = 3 }) { Set = set };
+        record.Binary["shape"] = new PipeRecordBinary("wkb", new GisWkbConverter().FromJson(Square("x", "x", 0, 0)["geometry"])!);
+
+        var feature = GisFeature.FromRecord(record);
+
+        Assert.Null(feature.Id);
+        Assert.Equal("A", feature.Properties["name"]!.GetValue<string>());
+        Assert.Equal(4326, feature.Srs);
+        Assert.Equal(100, feature.Geometry()!.Area(), 6);
+    }
+
+    [Fact]
+    public async Task Read_features_as_record_set_reads_them_now_into_a_file_set()
+    {
+        var set = Assert.Single(await FakeNodeContext.RunItemsAsync(new ReadFeaturesNode(), new { credentialId = "cadastre", featureClass = "parcels", output = "recordSet" },
+            _credentials, _store, new PipeItem()));
+
+        Assert.Equal("RecordSet", set.Json["type"]!.GetValue<string>());
+        Assert.Equal("file", set.Json["source"]!.GetValue<string>());
+        Assert.Equal(5, set.Json["count"]!.GetValue<long>());
+        Assert.Equal("parcels", set.Json["featureClass"]!.GetValue<string>());
+        Assert.Equal("[0,0,50,10]", set.Json["bbox"]!.ToJsonString());
+        Assert.Contains(set.Json["fields"]!.AsArray(), f => f!["name"]!.GetValue<string>() == "properties.landuse" && f["type"]!.GetValue<string>() == "string");
+        Assert.Contains(set.Json["fields"]!.AsArray(), f => f!["name"]!.GetValue<string>() == "geometry" && f["type"]!.GetValue<string>() == "wkb");
+        Assert.Equal(5, (await ToItemsAsync(set)).Count);
+    }
+
+    [Fact]
+    public void Stored_feature_set_output_of_read_features_migrates_to_record_set_on_demand()
+    {
+        var migrated = new ReadFeaturesNode().MigrateParameters(1, new JsonObject { ["featureClass"] = "parcels", ["output"] = "featureSet" });
+
+        Assert.Equal("recordSetOnDemand", migrated["output"]!.GetValue<string>());
+        Assert.Equal("features", new ReadFeaturesNode().MigrateParameters(1, new JsonObject { ["output"] = "features" })["output"]!.GetValue<string>());
     }
 }
