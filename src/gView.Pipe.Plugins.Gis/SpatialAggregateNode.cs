@@ -41,7 +41,22 @@ public enum GisAggregateOperation
     NodeLines,
 
     [PipeEnumValue("Snaps the features to each other within Tolerance, in input order: each onto those before it, e.g. the parcels of one delivery so neighbours share their borders. Needs a projected srs", Label = "Snap together")]
-    SnapTogether
+    SnapTogether,
+
+    [PipeEnumValue("Lays all polygons on top of each other: every piece covered by a different set of them becomes a feature with overlaps and ids, e.g. where planning zones overlap", Label = "Overlay areas")]
+    Overlay
+}
+
+public enum GisOverlayProperties
+{
+    [PipeEnumValue("sources: id and properties of every polygon above the piece, e.g. sources[0].properties.zone")]
+    List,
+
+    [PipeEnumValue("The properties of the first polygon above the piece in input order, flat, e.g. after sorting by priority")]
+    First,
+
+    [PipeEnumValue("Only overlaps and ids")]
+    None
 }
 
 public sealed class SpatialAggregateParameters
@@ -49,8 +64,8 @@ public sealed class SpatialAggregateParameters
     [PipeParameter(Label = "Operation", Order = 1, Expressions = false, Description = "What to compute from all input items together")]
     public GisAggregateOperation Operation { get; set; } = GisAggregateOperation.Dissolve;
 
-    [PipeParameter(Label = "Group by", Order = 2, Expressions = false, ShowWhen = nameof(Operation), ShowWhenValues = ["dissolve"],
-        Description = "Properties whose equal values form a group, e.g. feeder; empty merges everything into one feature")]
+    [PipeParameter(Label = "Group by", Order = 2, Expressions = false, ShowWhen = nameof(Operation), ShowWhenValues = ["dissolve", "overlay"],
+        Description = "Properties whose equal values form a group, e.g. feeder or district; Dissolve merges each group into one feature, Overlay overlays each group by itself. Empty: all together")]
     public List<string> GroupBy { get; set; } = new();
 
     [PipeParameter(Label = "Aggregates", Order = 3, Expressions = false, ShowWhen = nameof(Operation), ShowWhenValues = ["dissolve"],
@@ -87,12 +102,30 @@ public sealed class SpatialAggregateParameters
     [PipeParameter(Label = "Ends", Order = 6, Expressions = false, ShowWhen = nameof(SnapTo), ShowWhenValues = ["ends"],
         Description = "How a loose end reaches the feature it snaps to")]
     public GisSnapEnds SnapEnds { get; set; } = GisSnapEnds.Nearest;
+
+    [PipeParameter(Label = "Properties", Order = 3, Expressions = false, ShowWhen = nameof(Operation), ShowWhenValues = ["overlay"],
+        Description = "What a piece carries besides overlaps and ids: a list of the polygons above it, the properties of the first, or nothing")]
+    public GisOverlayProperties OverlayProperties { get; set; } = GisOverlayProperties.List;
+
+    [PipeParameter(Label = "Gaps", Order = 4, Expressions = false, ShowWhen = nameof(Operation), ShowWhenValues = ["overlay"],
+        Description = "Areas enclosed by the polygons but covered by none come out too, with overlaps 0 and the ids of the polygons around, e.g. a gap between two zones")]
+    public bool Gaps { get; set; }
+
+    [PipeParameter(Label = "Grid size", Order = 8, Expressions = false, Advanced = true, ShowWhen = nameof(Operation), ShowWhenValues = ["overlay"], Placeholder = "0.001",
+        Description = "Grid the borders are noded on, in units of the srs, e.g. 0.001 for millimetres, so borders that differ in the last digits give no slivers; empty lets SpatialNET choose")]
+    [Range(0, double.MaxValue)]
+    public double? GridSize { get; set; }
+
+    [PipeParameter(Label = "Max features", Order = 9, Expressions = false, Advanced = true, ShowWhen = nameof(Operation), ShowWhenValues = ["overlay"],
+        Description = "The node fails before the overlay if a group has more polygons, e.g. a whole state's cadastre; overlay per district with Group by instead")]
+    [Range(1, int.MaxValue)]
+    public int MaxFeatures { get; set; } = 200_000;
 }
 
 [PipeNode("9c4f1e7a-3d6b-4a2e-8f5c-b7a1d3e9f046", "Spatial Aggregate",
     Category = "GIS",
     Description = "Computes new features from all GeoJSON items together: dissolve by fields with aggregates, union, "
-                  + "Voronoi cells, Delaunay triangles, hulls, line merge, polygonize, node lines, snap together. Works on the coordinates of the items with SpatialNET.")]
+                  + "Voronoi cells, Delaunay triangles, hulls, line merge, polygonize, node lines, snap together, overlay areas. Works on the coordinates of the items with SpatialNET.")]
 [PipeNodeExamples]
 public sealed class SpatialAggregateNode : IPipeNode<SpatialAggregateParameters>
 {
@@ -307,9 +340,79 @@ public sealed class SpatialAggregateNode : IPipeNode<SpatialAggregateParameters>
                 var polygons = noded.Polygonize(factory);
                 context.Logger.LogInformation("{Polygons} polygon(s) enclosed by {Lines} line(s)", polygons.Count, boundaries.Count);
                 return polygons.Select(polygon => ((IGeometry2D?)polygon, new JsonObject())).ToList();
+            case GisAggregateOperation.Overlay:
+                return Overlay(features, parameters, context);
             default:
                 throw new PipeException($"Unknown operation {parameters.Operation}");
         }
+    }
+
+    /// <summary>
+    /// Overlay areas (ADR 0014): per group, every piece covered by a different set of polygons, with overlaps, ids and the
+    /// properties chosen; the group values come first. Lines and points go nowhere.
+    /// </summary>
+    static private List<(IGeometry2D? Geometry, JsonObject Properties)> Overlay(List<(PipeItem Item, IGeometry2D Geometry)> features,
+        SpatialAggregateParameters parameters, IPipeNodeContext context)
+    {
+        var groupBy = parameters.GroupBy.Select(g => g.Trim()).Where(g => g.Length > 0).ToList();
+        var polygons = features.Where(f => f.Geometry is IPolygon2D).ToList();
+        if (polygons.Count < features.Count)
+        {
+            context.Logger.LogWarning("Overlay: {Count:N0} feature(s) without a polygon left out", features.Count - polygons.Count);
+        }
+
+        var groups = new Dictionary<string, (JsonObject Values, List<(PipeItem Item, IGeometry2D Geometry)> Members)>();
+        foreach (var feature in polygons)
+        {
+            var properties = feature.Item.Json["properties"] as JsonObject;
+            var values = new JsonObject();
+            foreach (var name in groupBy)
+            {
+                values[name] = properties?[name]?.DeepClone();
+            }
+            var key = values.ToJsonString();
+            if (!groups.TryGetValue(key, out var group))
+            {
+                groups[key] = group = (values, new List<(PipeItem, IGeometry2D)>());
+            }
+            group.Members.Add(feature);
+        }
+
+        var result = new List<(IGeometry2D? Geometry, JsonObject Properties)>();
+        foreach (var (values, members) in groups.Values)
+        {
+            if (members.Count > parameters.MaxFeatures)
+            {
+                throw new PipeException($"Overlay: {members.Count:N0} polygons in one group, more than Max features ({parameters.MaxFeatures:N0}); overlay per group (Group by) or raise it");
+            }
+            var pieces = GisOverlay.Overlay(members.Select(m => (IPolygon2D?)m.Geometry).ToList(), parameters.Gaps,
+                parameters.GridSize is > 0 ? parameters.GridSize : null, GisSpatial.Factory, CancellationToken.None);
+            foreach (var piece in pieces)
+            {
+                var properties = (JsonObject)values.DeepClone();
+                if (parameters.OverlayProperties == GisOverlayProperties.First && !piece.Gap
+                    && members[piece.Sources[0]].Item.Json["properties"] is JsonObject first)
+                {
+                    foreach (var (name, value) in first)
+                    {
+                        properties[name] = value?.DeepClone();
+                    }
+                }
+                properties["overlaps"] = piece.Overlaps;
+                properties["ids"] = new JsonArray(piece.Sources.Select(s => members[s].Item.Json["id"]?.DeepClone()).ToArray());
+                if (parameters.OverlayProperties == GisOverlayProperties.List)
+                {
+                    properties["sources"] = new JsonArray(piece.Gap ? [] : piece.Sources.Select(s => (JsonNode)new JsonObject
+                    {
+                        ["id"] = members[s].Item.Json["id"]?.DeepClone(),
+                        ["properties"] = members[s].Item.Json["properties"]?.DeepClone() ?? new JsonObject()
+                    }).ToArray());
+                }
+                result.Add((piece.Geometry, properties));
+            }
+        }
+        context.Logger.LogInformation("Overlay: {Pieces:N0} piece(s) of {Polygons:N0} polygon(s) in {Groups:N0} group(s)", result.Count, polygons.Count, groups.Count);
+        return result;
     }
 
     /// <summary>

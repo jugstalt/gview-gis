@@ -76,6 +76,14 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   DXF files with their feature classes, instead of the OGR objects for KML and DXF. gView.Pipe plugin: credential types
   WFS, KML and DXF, file formats KML/KMZ and DXF for Read, Write and Copy, GML without its schema, *File SRS*
   (Advanced) for files without one; tests in `gView.DataSources.Files.Tests`.
+- gView.Pipe plugin: topology checks and the overlay of all areas ([ADR 0014](docs/adr/0014-pipe-topology-checks-and-overlay-of-all-areas.md)).
+  Spatial Aggregate gets *Overlay areas*: all polygons on top of each other, one feature per piece covered by a
+  different set of them, with `overlaps`, `ids` and *Properties* List (`sources`), First or None; *Gaps* adds the
+  enclosed areas covered by none, *Group by* overlays per group, *Grid size* and *Max features* (200,000) are
+  Advanced. New node *Check Topology* with the rules Overlaps, Gaps, Dangles, Undershoots, Overshoots, Missing nodes,
+  Overlapping lines, Pseudo nodes and Duplicates, the optional input End points (excuses dangles and pseudo nodes),
+  and the outputs Valid, Invalid (`topology_issues`) and Issues (one feature per issue with `rule`, `ids`, `area` or
+  `length`); it never changes geometry. Items and record sets; tests on small geometries.
 - Render Map and Seed Tile Cache through gView Server ([ADR 0013](docs/adr/0013-pipe-render-map-and-seed-tile-cache-over-http.md)).
   gView.Pipe plugin: credential type *gView Server* (URL, client id and secret, timeout) and the nodes *Render Map*
   (a map per item, around all items or of a fixed box, as PNG, JPEG or a one-page PDF with a title; the items

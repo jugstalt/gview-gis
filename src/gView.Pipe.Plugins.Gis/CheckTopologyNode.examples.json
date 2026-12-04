@@ -1,0 +1,68 @@
+[
+  {
+    "title": "Overlaps and gaps of parcels",
+    "description": "Two parcels overlap by 50 m²: one issue with both ids, both parcels go to Invalid with topology_issues; the third is Valid. Min area 0.01 ignores rounding noise.",
+    "parameters": { "overlaps": true, "gaps": true, "minArea": 0.01 },
+    "input": [
+      { "type": "Feature", "id": 1, "geometry": { "type": "Polygon", "coordinates": [ [ [ 0, 0 ], [ 10, 0 ], [ 10, 10 ], [ 0, 10 ], [ 0, 0 ] ] ] }, "properties": { "parcel": "1/1" }, "srs": 31256 },
+      { "type": "Feature", "id": 2, "geometry": { "type": "Polygon", "coordinates": [ [ [ 5, 0 ], [ 15, 0 ], [ 15, 10 ], [ 5, 10 ], [ 5, 0 ] ] ] }, "properties": { "parcel": "1/2" }, "srs": 31256 },
+      { "type": "Feature", "id": 3, "geometry": { "type": "Polygon", "coordinates": [ [ [ 20, 0 ], [ 30, 0 ], [ 30, 10 ], [ 20, 10 ], [ 20, 0 ] ] ] }, "properties": { "parcel": "1/3" }, "srs": 31256 }
+    ],
+    "output": {
+      "valid": [
+        { "type": "Feature", "id": 3, "geometry": { "type": "Polygon", "coordinates": [ [ [ 20, 0 ], [ 30, 0 ], [ 30, 10 ], [ 20, 10 ], [ 20, 0 ] ] ] }, "properties": { "parcel": "1/3" }, "srs": 31256 }
+      ],
+      "invalid": [
+        { "type": "Feature", "id": 1, "geometry": { "type": "Polygon", "coordinates": [ [ [ 0, 0 ], [ 10, 0 ], [ 10, 10 ], [ 0, 10 ], [ 0, 0 ] ] ] }, "properties": { "parcel": "1/1", "topology_issues": [ "Overlaps" ] }, "srs": 31256 },
+        { "type": "Feature", "id": 2, "geometry": { "type": "Polygon", "coordinates": [ [ [ 5, 0 ], [ 15, 0 ], [ 15, 10 ], [ 5, 10 ], [ 5, 0 ] ] ] }, "properties": { "parcel": "1/2", "topology_issues": [ "Overlaps" ] }, "srs": 31256 }
+      ],
+      "issues": [
+        { "type": "Feature", "geometry": { "type": "Polygon", "coordinates": [ [ [ 5, 0 ], [ 10, 0 ], [ 10, 10 ], [ 5, 10 ], [ 5, 0 ] ] ] }, "properties": { "rule": "Overlaps", "ids": [ 1, 2 ], "area": 50 }, "srs": 31256 }
+      ]
+    },
+    "verified": false
+  },
+  {
+    "title": "A network before Network Trace",
+    "description": "A branch that stops 3 cm short of the main is an undershoot: the issue is the gap as a line, with the ids of both. The other ends are dangles; features at the input End points, e.g. the house connections, would excuse them. A branch crossing the main without a node would be a missing node.",
+    "parameters": { "undershoots": true, "missingNodes": true, "dangles": true, "tolerance": 0.05 },
+    "input": [
+      { "type": "Feature", "id": 1, "geometry": { "type": "LineString", "coordinates": [ [ 0, 0 ], [ 10, 0 ] ] }, "properties": { "line": "W-1" }, "srs": 31256 },
+      { "type": "Feature", "id": 2, "geometry": { "type": "LineString", "coordinates": [ [ 5, 0.03 ], [ 5, 5 ] ] }, "properties": { "line": "W-2" }, "srs": 31256 }
+    ],
+    "output": {
+      "valid": [],
+      "invalid": [
+        { "type": "Feature", "id": 1, "geometry": { "type": "LineString", "coordinates": [ [ 0, 0 ], [ 10, 0 ] ] }, "properties": { "line": "W-1", "topology_issues": [ "Dangles", "Undershoots" ] }, "srs": 31256 },
+        { "type": "Feature", "id": 2, "geometry": { "type": "LineString", "coordinates": [ [ 5, 0.03 ], [ 5, 5 ] ] }, "properties": { "line": "W-2", "topology_issues": [ "Dangles", "Undershoots" ] }, "srs": 31256 }
+      ],
+      "issues": [
+        { "type": "Feature", "geometry": { "type": "Point", "coordinates": [ 0, 0 ] }, "properties": { "rule": "Dangles", "ids": [ 1 ] }, "srs": 31256 },
+        { "type": "Feature", "geometry": { "type": "Point", "coordinates": [ 10, 0 ] }, "properties": { "rule": "Dangles", "ids": [ 1 ] }, "srs": 31256 },
+        { "type": "Feature", "geometry": { "type": "LineString", "coordinates": [ [ 5, 0.03 ], [ 5, 0 ] ] }, "properties": { "rule": "Undershoots", "ids": [ 1, 2 ], "length": 0.03 }, "srs": 31256 },
+        { "type": "Feature", "geometry": { "type": "Point", "coordinates": [ 5, 5 ] }, "properties": { "rule": "Dangles", "ids": [ 2 ] }, "srs": 31256 }
+      ]
+    },
+    "verified": false
+  },
+  {
+    "title": "Lines split for no reason",
+    "description": "Two lines meet end to end and nothing else is there: a pseudo node, so they could be one line (Line merge). A valve as End point at that place explains the split.",
+    "parameters": { "pseudoNodes": true },
+    "input": [
+      { "type": "Feature", "id": 1, "geometry": { "type": "LineString", "coordinates": [ [ 0, 0 ], [ 5, 0 ] ] }, "properties": {}, "srs": 31256 },
+      { "type": "Feature", "id": 2, "geometry": { "type": "LineString", "coordinates": [ [ 5, 0 ], [ 10, 0 ] ] }, "properties": {}, "srs": 31256 }
+    ],
+    "output": {
+      "valid": [],
+      "invalid": [
+        { "type": "Feature", "id": 1, "geometry": { "type": "LineString", "coordinates": [ [ 0, 0 ], [ 5, 0 ] ] }, "properties": { "topology_issues": [ "PseudoNodes" ] }, "srs": 31256 },
+        { "type": "Feature", "id": 2, "geometry": { "type": "LineString", "coordinates": [ [ 5, 0 ], [ 10, 0 ] ] }, "properties": { "topology_issues": [ "PseudoNodes" ] }, "srs": 31256 }
+      ],
+      "issues": [
+        { "type": "Feature", "geometry": { "type": "Point", "coordinates": [ 5, 0 ] }, "properties": { "rule": "PseudoNodes", "ids": [ 1, 2 ] }, "srs": 31256 }
+      ]
+    },
+    "verified": false
+  }
+]

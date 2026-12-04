@@ -78,4 +78,14 @@ What exists:
 - Spatial Aggregate: the operation Overlay with *Properties*, *Gaps*, *Group by*, *Grid size* and *Max features*.
 - New node Check Topology with the rules above, the optional input End points, the outputs Valid, Invalid and Issues.
 - An internal overlay class in `gView.Pipe.Plugins.Gis` that both use; tests on small geometries; examples; docs in en and de.
-- Large coverages (millions of parcels) are overlaid and checked per group; until a tiled overlay exists, a check of a whole state's cadastre runs per district.
+- Large coverages (millions of parcels) are overlaid per group and checked per area (Read Features with a filter per district); until a tiled overlay exists, a check of a whole state's cadastre runs per district.
+
+## Notes from the implementation
+
+- An end is checked once, in this order: Overshoots, Undershoots, Dangles. An overshoot or undershoot is reported as such, not also as a dangle; with only Dangles on, it is a dangle.
+- End points excuse within *Tolerance* (or exactly, without one), and they also explain a pseudo node.
+- Missing nodes compare with the vertices of both lines (to 1e-7); a crossing at a vertex of both is a node. Overlapping lines are found on the same pass over the segments, one issue per pair of lines with the shared parts merged.
+- Duplicates are one issue per group of equal geometries with all their ids.
+- A hole that no other polygon fills is a gap, like any enclosed area.
+- `ids` of an issue are the item ids; an item without one is named by its position from 1.
+- Check Topology reads record sets completely and writes sets on its three outputs. The Overlay pieces carry the group values first.

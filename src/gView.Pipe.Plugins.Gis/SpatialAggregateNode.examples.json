@@ -157,5 +157,35 @@
       { "type": "Feature", "geometry": { "type": "Polygon", "coordinates": [ [ [ 10, 0 ], [ 20, 0 ], [ 20, 10 ], [ 10, 10 ], [ 10, 0 ] ] ] }, "properties": { "parcel": "1/2" }, "srs": 31256 }
     ],
     "verified": false
+  },
+  {
+    "title": "Where planning zones overlap",
+    "description": "Overlay areas: two zones that overlap give three pieces, each with overlaps (how many zones cover it), ids and the zones in sources. An If on overlaps > 1 keeps the conflicts.",
+    "parameters": { "operation": "overlay", "overlayProperties": "list" },
+    "input": [
+      { "type": "Feature", "id": 1, "geometry": { "type": "Polygon", "coordinates": [ [ [ 0, 0 ], [ 10, 0 ], [ 10, 10 ], [ 0, 10 ], [ 0, 0 ] ] ] }, "properties": { "zone": "residential" }, "srs": 31256 },
+      { "type": "Feature", "id": 2, "geometry": { "type": "Polygon", "coordinates": [ [ [ 5, 0 ], [ 15, 0 ], [ 15, 10 ], [ 5, 10 ], [ 5, 0 ] ] ] }, "properties": { "zone": "green" }, "srs": 31256 }
+    ],
+    "output": [
+      { "type": "Feature", "geometry": { "type": "Polygon", "coordinates": [ [ [ 0, 0 ], [ 5, 0 ], [ 5, 10 ], [ 0, 10 ], [ 0, 0 ] ] ] }, "properties": { "overlaps": 1, "ids": [ 1 ], "sources": [ { "id": 1, "properties": { "zone": "residential" } } ] }, "srs": 31256 },
+      { "type": "Feature", "geometry": { "type": "Polygon", "coordinates": [ [ [ 5, 0 ], [ 10, 0 ], [ 10, 10 ], [ 5, 10 ], [ 5, 0 ] ] ] }, "properties": { "overlaps": 2, "ids": [ 1, 2 ], "sources": [ { "id": 1, "properties": { "zone": "residential" } }, { "id": 2, "properties": { "zone": "green" } } ] }, "srs": 31256 },
+      { "type": "Feature", "geometry": { "type": "Polygon", "coordinates": [ [ [ 10, 0 ], [ 15, 0 ], [ 15, 10 ], [ 10, 10 ], [ 10, 0 ] ] ] }, "properties": { "overlaps": 1, "ids": [ 2 ], "sources": [ { "id": 2, "properties": { "zone": "green" } } ] }, "srs": 31256 }
+    ],
+    "verified": false
+  },
+  {
+    "title": "Gaps between zones, per district",
+    "description": "With Gaps an area enclosed by the zones but covered by none comes out with overlaps 0 and the ids of the zones around it; Group by overlays each district by itself. The four zones come out too, each with overlaps 1; only the gap is shown here.",
+    "parameters": { "operation": "overlay", "groupBy": [ "district" ], "gaps": true, "overlayProperties": "none" },
+    "input": [
+      { "type": "Feature", "id": 1, "geometry": { "type": "Polygon", "coordinates": [ [ [ 0, 0 ], [ 6, 0 ], [ 6, 2 ], [ 0, 2 ], [ 0, 0 ] ] ] }, "properties": { "district": "A" }, "srs": 31256 },
+      { "type": "Feature", "id": 2, "geometry": { "type": "Polygon", "coordinates": [ [ [ 0, 4 ], [ 6, 4 ], [ 6, 6 ], [ 0, 6 ], [ 0, 4 ] ] ] }, "properties": { "district": "A" }, "srs": 31256 },
+      { "type": "Feature", "id": 3, "geometry": { "type": "Polygon", "coordinates": [ [ [ 0, 2 ], [ 2, 2 ], [ 2, 4 ], [ 0, 4 ], [ 0, 2 ] ] ] }, "properties": { "district": "A" }, "srs": 31256 },
+      { "type": "Feature", "id": 4, "geometry": { "type": "Polygon", "coordinates": [ [ [ 4, 2 ], [ 6, 2 ], [ 6, 4 ], [ 4, 4 ], [ 4, 2 ] ] ] }, "properties": { "district": "A" }, "srs": 31256 }
+    ],
+    "output": [
+      { "type": "Feature", "geometry": { "type": "Polygon", "coordinates": [ [ [ 2, 2 ], [ 4, 2 ], [ 4, 4 ], [ 2, 4 ], [ 2, 2 ] ] ] }, "properties": { "district": "A", "overlaps": 0, "ids": [ 1, 2, 3, 4 ] }, "srs": 31256 }
+    ],
+    "verified": false
   }
 ]
